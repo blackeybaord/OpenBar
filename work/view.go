@@ -217,7 +217,7 @@ type tabSelection struct {
 type skin struct {
 	theme   ui.Reader[*ui.Theme]
 	palette ui.Reader[palette]
-	english ui.Reader[bool]
+	lang    ui.Reader[string]
 	// region builds a part again as they change.
 	region func(build func(*ui.Theme, palette))
 }
@@ -238,14 +238,14 @@ func (a *application) skin(c *ui.Context) skin {
 	})
 	themeState := ui.NewMemo(c.Theme)
 	paletteState := ui.NewMemo(func() palette { return makePalette(themeState.Get().Dark) })
-	english := modelValue(a, lang.English)
+	shown := modelValue(a, lang.Shown)
 	region := func(build func(*ui.Theme, palette)) {
 		type appearance struct {
-			t       *ui.Theme
-			k       palette
-			english bool
+			t    *ui.Theme
+			k    palette
+			lang string
 		}
-		ui.DynamicOn(func() appearance { return appearance{c.Theme(), paletteState.Get(), english.Get()} }, func(theme appearance) {
+		ui.DynamicOn(func() appearance { return appearance{c.Theme(), paletteState.Get(), shown.Get()} }, func(theme appearance) {
 			w := home
 			if w == nil {
 				w = a.front
@@ -253,7 +253,7 @@ func (a *application) skin(c *ui.Context) skin {
 			a.in(w, func() { a.pal = theme.k; build(theme.t, theme.k) })
 		})
 	}
-	return skin{themeState, paletteState, english, region}
+	return skin{themeState, paletteState, shown, region}
 }
 
 // shortcuts are a window's keys.
@@ -301,7 +301,11 @@ func (a *application) dialogs(sk skin) {
 	}
 	for _, dialog := range list {
 		open := modelValue(a, func() bool { return a.chartWindow == a.front && dialog.open() })
-		ui.DynamicOn(func() [2]bool { return [2]bool{sk.theme.Get().Dark, sk.english.Get()} }, func([2]bool) {
+		type look struct {
+			dark bool
+			lang string
+		}
+		ui.DynamicOn(func() look { return look{sk.theme.Get().Dark, sk.lang.Get()} }, func(look) {
 			ui.DynamicOn(open.Get, func(bool) { dialog.build(sk.theme.Peek(), sk.palette.Peek()) })
 		})
 	}
@@ -638,6 +642,8 @@ func (a *application) feedTip(sym string) string {
 		return lang.F("行情来自 %s，延迟 %d 分钟：%s的免费行情都晚到，价格是交易所的真实成交。在「设置 › 数据源」填上 Twelve Data API Key 可以换成实时行情", src, mins, lateWhat(sym))
 	case m.Delay > 0:
 		return lang.F("行情来自 %s，延迟 %d 分钟：%s的免费行情都晚到，价格是交易所的真实成交", src, mins, lateWhat(sym))
+	case m.Days:
+		return lang.F("行情来自 %s，只有日线和更长的周期，更新可能比交易所晚几小时到一天", src)
 	case a.twelveServes(sym):
 		return lang.F("实时行情，来自 %s（你的 API Key）", src)
 	}
@@ -649,8 +655,10 @@ func (a *application) feedTip(sym string) string {
 func (a *application) streamState(t *ui.Theme, k palette) (string, mygostyle.Color) {
 	text, col := lang.T("连接中"), k.muted
 	switch {
-	case a.err != "":
+	case a.err != "" && len(a.bars) == 0:
 		text, col = lang.T("加载失败"), k.down
+	case a.stream == live && a.feedMeta(a.symbol).Days:
+		text, col = lang.T("日线行情"), k.amber
 	case a.stream == live && a.delay() > 0:
 		text, col = lang.F("延迟 %d 分钟", int(a.delay().Minutes())), k.amber
 	case a.stream == live:
@@ -791,8 +799,8 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				if tagPart == partSL || tagPart == partTP {
 					cursor = mygostyle.CursorResizeNS
 				}
-			case a.tool == "" && a.creating == nil && over && hy < a.plotH && a.mapReady():
-				if d, h := a.hitDrawing(a.mapper(), hx, hy); h >= 0 {
+			case a.tool == "" && a.creating == nil && over:
+				if d, h := a.drawingAt(hx, hy); h >= 0 {
 					dot = true
 				} else if d != nil {
 					cursor = mygostyle.CursorPointer
@@ -840,7 +848,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		r := box.Bounds()
 		hx, hy, over = x, y, x >= 0 && y >= 0 && x < r.W && y < r.H
 		a.on(cl, func() {
-			a.drawInput(ui.PointerEvent{Kind: ui.PointerMove, X: x, Y: y, Button: -1, Mods: a.chartContext.Modifiers()}, x < a.plotW && y < a.plotH)
+			a.drawInput(ui.PointerEvent{Kind: ui.PointerMove, X: x, Y: y, Button: -1, Mods: a.chartContext.Modifiers()}, x < a.plotW)
 		})
 		refreshPointer()
 	}).OnPointer(func(ev ui.PointerEvent) {
@@ -850,8 +858,8 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		a.on(cl, func() {
 			if ev.Kind == ui.PointerPress {
 				a.menuDrawing = 0
-				if ev.Button != 0 && a.tool == "" && a.creating == nil && ev.X < a.plotW && ev.Y < a.plotH {
-					if d, _ := a.hitDrawing(a.mapper(), ev.X, ev.Y); d != nil {
+				if ev.Button != 0 && a.tool == "" && a.creating == nil {
+					if d, _ := a.drawingAt(ev.X, ev.Y); d != nil {
 						a.menuDrawing, a.sel = d.ID, d.ID // selected, as TradingView's
 					}
 				}
@@ -898,9 +906,9 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				a.menuDrawing = 0
 				if hx >= 0 && hy >= 0 && hx < a.plotW && hy < a.plotH && a.shown.hi > a.shown.lo {
 					price = a.roundPrice(a.symbol, a.shown.at(hy, a.axis))
-					if d, _ := a.hitDrawing(a.mapper(), hx, hy); d != nil {
-						a.menuDrawing, a.sel = d.ID, d.ID
-					}
+				}
+				if d, _ := a.drawingAt(hx, hy); d != nil {
+					a.menuDrawing, a.sel = d.ID, d.ID
 				}
 				a.chartMenu(m, price, hx, hy)
 			})
@@ -1229,6 +1237,7 @@ func (a *application) chartMenu(m *ui.Menu, price float64, x, y float32) {
 		a.stackMenu(m, d.ID)
 		m.Separator()
 	}
+	a.alertItems(m, x, y)
 	if !math.IsNaN(price) {
 		m.Item(lang.F("复制价格 %s", a.commaPrice(a.symbol, price))).ID("copy-price").OnClick(func() {
 			a.copyText(a.priceText(a.symbol, price))
@@ -1358,7 +1367,7 @@ func (a *application) chartInput(ev ui.PointerEvent) bool {
 		a.cutAt(a.rawBarIndex(a.hoverBar(ev.X, ev.Y, true)))
 		return true
 	}
-	if a.paperInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis && inMain) {
+	if a.paperInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis) {
 		return true
 	}
 
