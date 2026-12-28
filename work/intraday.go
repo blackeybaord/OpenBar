@@ -318,7 +318,16 @@ func (a *application) intradayDialog(t *ui.Theme, k palette) {
 				ui.Spans(d.summary(k)).Style(mygostyle.SingleLine(true), mygostyle.Padding(0, 24, 10, 24))
 				box := ui.Box().Key("intraday-chart").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Margin(0, 16, 0, 16)).Label(lang.T("分时图"))
 				var hx, hy float32
-				box.OnPointerMove(func(x, y float32) { hx, hy = x, y; box.Repaint() }).OnScroll(a.intradayWheel).Draw(func(p *ui.Painter, r ui.Rect) { d.draw(p, r, k, loc, hx, hy, p.Hovered()) })
+				read := false // a finger has put it on a minute
+				box.OnPointerMove(func(x, y float32) { hx, hy = x, y; box.Repaint() }).OnScroll(a.intradayWheel).Draw(func(p *ui.Painter, r ui.Rect) { d.draw(p, r, k, loc, hx, hy, read || p.Hovered()) })
+				if a.mobile { // it stays there as the finger lifts, to be read
+					box.OnPointer(func(ev ui.PointerEvent) {
+						if ev.Kind == ui.PointerPress || ev.Kind == ui.PointerMove {
+							hx, hy, read = ev.X, ev.Y, true
+							box.Repaint()
+						}
+					})
+				}
 				days, waiting, none, failed, err := d.shown()
 				msg, detail := "", ""
 				switch {
@@ -343,7 +352,11 @@ func (a *application) intradayDialog(t *ui.Theme, k palette) {
 					})
 				}
 				// Under the minutes: the days not drawn among those that are,
-				// and the keys.
+				// and the keys, or a finger's buttons.
+				footH, gap := float32(34), float32(16)
+				if a.mobile {
+					footH, gap = 48, 8
+				}
 				var notes []string
 				if len(days) > 0 {
 					if waiting > 0 {
@@ -356,9 +369,21 @@ func (a *application) intradayDialog(t *ui.Theme, k palette) {
 						notes = append(notes, lang.F("%d 天没加载上：%s", failed, err))
 					}
 				}
-				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(34), mygostyle.NoShrink(true), mygostyle.Padding(0, 24), mygostyle.Gap(16), mygostyle.Align(mygostyle.Center)).Children(func() {
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(footH), mygostyle.NoShrink(true), mygostyle.Padding(0, 24), mygostyle.Gap(gap), mygostyle.Align(mygostyle.Center)).Children(func() {
 					ui.Text(strings.Join(notes, lang.T("；"))).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
-					ui.Text(lang.T("PageUp/PageDown 切换日期 · 滚轮增减天数")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
+					if !a.mobile {
+						ui.Text(lang.T("PageUp/PageDown 切换日期 · 滚轮增减天数")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
+						return
+					}
+					for _, b := range []struct {
+						text, label string
+						do          func()
+					}{
+						{"‹", "前一天", func() { a.shiftIntraday(-1) }}, {"›", "后一天", func() { a.shiftIntraday(1) }},
+						{"−", "少看一天", func() { a.spanIntraday(-1) }}, {"+", "多看一天", func() { a.spanIntraday(1) }},
+					} {
+						ui.Button(b.text).Key("intraday-"+b.label).Label(lang.T(b.label)).Style(mygostyle.Width(40), mygostyle.Height(36), mygostyle.NoShrink(true)).OnClick(b.do)
+					}
 				})
 			})
 		})

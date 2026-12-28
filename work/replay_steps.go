@@ -211,11 +211,11 @@ func (a *application) startSubSteps(sub []market.Bar, from int64) {
 
 // stepButton shows the bar size the replay steps by, and a menu of those
 // it may: the chart's, and those shorter.
-func (a *application) stepButton(t *ui.Theme, k palette, tight bool) {
+func (a *application) stepButton(t *ui.Theme, k palette, tight bool) ui.Element {
 	r := &a.replay
 	opts := a.stepOptions()
 	if len(opts) == 0 {
-		return
+		return ui.Element{}
 	}
 	text := lang.T("逐根")
 	if iv, ok := intervalOf(r.step); ok {
@@ -244,11 +244,19 @@ func (a *application) stepButton(t *ui.Theme, k palette, tight bool) {
 	})
 	ui.Popover(b, a.popup(&r.stepMenu), func(panel ui.Element) {
 		ui.Column().Style(mygostyle.Width(150), mygostyle.Padding(4), mygostyle.Gap(2)).Children(func() {
-			paperChoice(t, k, "replay-step-chart", lang.T("逐根（图表周期）"), r.step == "", false).OnClick(func() { a.setReplayStep("") })
+			choice := func(key, text, step string) {
+				row := paperChoice(t, k, key, text, r.step == step, false)
+				if a.phone {
+					row.Style(mygostyle.Height(40))
+				}
+				row.OnClick(func() { a.setReplayStep(step) })
+			}
+			choice("replay-step-chart", lang.T("逐根（图表周期）"), "")
 			for _, key := range opts {
 				iv, _ := intervalOf(key)
-				paperChoice(t, k, "replay-step-"+key, iv.name(), r.step == key, false).OnClick(func() { a.setReplayStep(key) })
+				choice("replay-step-"+key, iv.name(), key)
 			}
 		})
 	})
+	return b
 }

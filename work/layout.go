@@ -537,7 +537,7 @@ func (a *application) cellFrame(k palette, i int, hovered *ui.Signal[bool]) {
 		}
 		return 6
 	}
-	b := ui.ButtonBase().Hidden(func() bool { return a.maxed < 0 && !hovered.Get() }).Key("maximize").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(top), mygostyle.Right(axisW+6), mygostyle.Width(24), mygostyle.Height(24), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label).Tooltip(label)
+	b := ui.ButtonBase().Hidden(func() bool { return a.maxed < 0 && !a.mobile && !hovered.Get() }).Key("maximize").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(top), mygostyle.Right(axisW+6), mygostyle.Width(24), mygostyle.Height(24), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label).Tooltip(label)
 	b.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 	b.Children(func() {
 		ui.Icon(icon).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.TextColor(k.muted))
@@ -562,7 +562,7 @@ func (a *application) maximize(i int) {
 func (a *application) layoutButton(t *ui.Theme, k palette) {
 	layout := modelValue(a, a.layoutID)
 	open := a.popup(&a.layoutMenu)
-	b := ui.ButtonBase().Key("layouts").Style(mygostyle.Height(28), mygostyle.Padding(0, 8), mygostyle.Margin(0, 6, 0, 0), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("选择布局")).Tooltip(lang.T("选择布局：一个窗口看多个图表"))
+	b := ui.ButtonBase().Key("layouts").Style(mygostyle.Height(28), mygostyle.Padding(0, 8), mygostyle.Margin(mygostyle.Pad(0, 6, 0, 0).Logical()), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("选择布局")).Tooltip(lang.T("选择布局：一个窗口看多个图表"))
 	b.Style(mygostyle.Hover(mygostyle.Background(k.hover)), mygostyle.When(open, mygostyle.Background(k.chosen)))
 	b.Children(func() {
 		ui.DynamicOn(layout.Get, func(id string) {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -39,6 +40,7 @@ const (
 	dragPaneAxis // an indicator's pane's price axis
 	dragMeasure  // the measure being stretched
 	dragPaper    // a paper position's stop-loss or take-profit (grab)
+	dragAlert    // an alert's line (alertGrab)
 )
 
 // application is the window's state. Everything here belongs to the main
@@ -104,6 +106,10 @@ type application struct {
 	symSearch, symShown, symSearchCompare bool
 	exMenu                                bool    // the symbol search's menu of exchanges is open
 	winW                                  float32 // the window's width in the content's DIPs, as the last frame had it
+	mobile                                bool    // on iOS or Android, taken in by finger
+	phone                                 bool    // the window is laid out as a phone's
+	phoneWatch                            bool    // a phone's screen shows the watchlist, not the chart
+	phoneDraw                             bool    // a phone's row of drawing tools is up
 	watchBand                             ui.Rect // the watchlist's band under the charts, as the last frame had it
 	clock                                 int64   // Binance's clock minus this machine's, ms
 
@@ -379,6 +385,9 @@ type application struct {
 	// a PNG put on the clipboard, and files saved where the user picks, name
 	// suggested ("" when canceled). The tests keep them in.
 	notifyDesktop func(title, body string)
+	alertSound    func()
+	haptic        func() // the tick of a finger held
+	penInk        bool   // the pen drew with the tool in hand: fingers only pan
 	copyText      func(text string)
 	copyImage     func(png []byte) error
 	saveImage     func(name string, png []byte) (string, error)
@@ -437,6 +446,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		news:           newsState{HTTP: bin.HTTP, URL: yahooNewsURL},
 		cal:            calendarState{HTTP: bin.HTTP, URL: calendarURL},
 		notifyDesktop:  func(string, string) {},
+		alertSound:     func() {},
 		copyText:       func(string) {},
 		copyImage:      func([]byte) error { return errors.New("no clipboard") },
 		saveImage:      func(string, []byte) (string, error) { return "", nil },
@@ -446,7 +456,9 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		icons: newIcons("", func(ctx context.Context, kept map[string]string) (map[string]string, error) {
 			return market.CoinIcons(ctx, bin.HTTP, kept)
 		}, bin.Icon),
-		lang: ownLanguage(),
+		lang:   ownLanguage(),
+		mobile: runtime.GOOS == "ios" || runtime.GOOS == "android",
+		haptic: func() {},
 	}
 	// Read the clients at call time: tests and proxies can replace them after
 	// the application is built.
@@ -2275,6 +2287,7 @@ func (a *application) choose(sym string) {
 	tab := a.symTab
 	a.symSearch, a.symSearchCompare, a.symTab = false, false, -1
 	a.clearSearch()
+	a.phoneWatch = false // what was picked shows on the chart
 	if compare {
 		a.addCompare(sym)
 		return

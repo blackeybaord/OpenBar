@@ -257,6 +257,7 @@ type glide struct {
 	pan  float32
 	at   time.Time
 	last view
+	tau  time.Duration // how a chart flung slows; 0 for a wheel's notches, glideTau
 }
 
 const glideTau = 45 * time.Millisecond
@@ -442,9 +443,9 @@ func formatPrice(p float64, d int) string { return strconv.FormatFloat(p, 'f', d
 
 func formatSigned(v float64, d int) string {
 	if v < 0 {
-		return "-" + formatPrice(-v, d)
+		return lang.Signed("-" + formatPrice(-v, d))
 	}
-	return "+" + formatPrice(v, d)
+	return lang.Signed("+" + formatPrice(v, d))
 }
 
 // formatVolume is a volume in a few characters: 1.25M, 340. A delta's

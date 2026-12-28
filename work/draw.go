@@ -561,7 +561,7 @@ type chartBaseKey struct {
 	dpi                 float32
 	gen                 int
 	sym, interval, lang string
-	legend              ui.Rect
+	legend              int
 	hidden, replay      bool
 	selection           int64
 	active              int
@@ -685,6 +685,7 @@ func (a *application) installChartLayer(c *cell, state *chartRenderState) {
 }
 
 func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy float32, over bool, timer *barCountdown) {
+	a.measureLegend()
 	if timer != nil && a.chartEl.Valid() && a.chartContext != nil {
 		state := a.renderState()
 		useLayer := testChartCanvas || p.Accelerated()
@@ -702,7 +703,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 				ext: a.ext[a.symbol], gex: a.gex.report.at,
 			}
 			if key.style.HighLowMarks {
-				key.legend = a.legendBox
+				key.legend = a.legendRev
 			}
 			state.hx, state.hy, state.over = hx, hy, over
 			if !state.active || state.key != key || state.overlay.paneScaleChanged() || state.timer.deadline != 0 && p.Now().UnixMilli() >= state.timer.deadline {
@@ -1044,13 +1045,11 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 				dash(p, plot.X, mid(y(v)), plot.X+plot.W, mid(y(v)), px, k.amber, "")
 			}
 			if st.HighLowMarks {
-				legend := a.legendBox // clear of it: TradingView's own lies on the legend
-				legend.X, legend.Y = legend.X+r.X, legend.Y+r.Y
 				for _, m := range []struct {
 					i     int
 					price float64
 				}{{hiI, bars[hiI].H}, {loI, bars[loI].L}} {
-					extremeMark(p, plot, mid(xAt(m.i)), snap(y(m.price)), span(priceText(m.price), size, k.text, 0), k.muted, px, legend)
+					extremeMark(p, plot, mid(xAt(m.i)), snap(y(m.price)), span(priceText(m.price), size, k.text, 0), k.muted, px, r, a.legendRects)
 				}
 			}
 			a.drawDrawings(p, plot, dm, k)
@@ -1127,8 +1126,9 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	}
 
 	// The crosshair runs down every pane; its line across, and the label on
-	// the axis, are in the pane the pointer is in.
-	if over && hx >= 0 && hx < plot.W && hy >= 0 && r.Y+hy < bottom {
+	// the axis, are in the pane the pointer is in. It would hide a line being
+	// dragged, and its price.
+	if over && !a.draggingLine() && hx >= 0 && hx < plot.W && hy >= 0 && r.Y+hy < bottom {
 		slot, t := a.hoverSlot(hx)
 		cx, cy := mid(plot.X+v.x(slot, plot.W, n)), mid(r.Y+hy)
 		cross := st.Cross.or(k.cross)
@@ -1185,10 +1185,11 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 
 // extremeMark labels the wick's tip at x, y in plot with sp, on the right
 // of it or, where the label would run off the plot, on the left, a short
-// arrow pointing back at the tip. A label that would lie on the legend,
-// avoid, goes to the other side or, there too, down below it. Off the plot,
-// as on a scale held by hand, it is left out.
-func extremeMark(p *ui.Painter, plot ui.Rect, x, y float32, sp ui.Span, line mygostyle.Color, px float32, avoid ui.Rect) {
+// arrow pointing back at the tip. A label that would lie on a row of the
+// legend, whose rows in the chart's box are legend, goes to the other side or
+// down below that row, whichever keeps it nearer the tip: TradingView's own
+// lies on the legend. Off the plot, as on a scale held by hand, it is left out.
+func extremeMark(p *ui.Painter, plot ui.Rect, x, y float32, sp ui.Span, line mygostyle.Color, px float32, chart ui.Rect, legend []ui.Rect) {
 	if y < plot.Y || y > plot.Y+plot.H {
 		return
 	}
@@ -1214,13 +1215,26 @@ func extremeMark(p *ui.Painter, plot ui.Rect, x, y float32, sp ui.Span, line myg
 		}
 		return ui.Rect{X: x1 - pad - w, Y: ty - h/2, W: w, H: h}
 	}
-	if meets(box(dir, ty), avoid) {
-		switch below := avoid.Y + avoid.H + h/2 + 2; {
-		case fits(-dir) && !meets(box(-dir, ty), avoid):
-			dir = -dir
-		case below <= plot.Y+plot.H-h/2-1:
-			ty = below
+	// clear is the first place from ty down where the label is off the legend.
+	const beside = 6 // DIPs kept from a row's end
+	clear := func(dir float32) float32 {
+		at := ty
+		for _, row := range legend { // from the top down
+			row.X, row.Y, row.W = row.X+chart.X-beside, row.Y+chart.Y, row.W+2*beside
+			if meets(box(dir, at), row) {
+				at = row.Y + row.H + h/2 + 2
+			}
 		}
+		return at
+	}
+	at := clear(dir)
+	if at != ty && fits(-dir) {
+		if other := clear(-dir); other < at {
+			dir, at = -dir, other
+		}
+	}
+	if at <= plot.Y+plot.H-h/2-1 {
+		ty = at
 	}
 	x0, x1 := x+dir*gap, x+dir*(gap+lead)
 	var head ui.Path

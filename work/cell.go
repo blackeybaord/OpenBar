@@ -23,6 +23,8 @@ type cell struct {
 	hoveredBar                   *ui.Signal[int]
 	dataRevision, legendRevision *ui.Signal[uint64]
 	legendRow                    string   // the legend row under the pointer, by its key
+	tracking                     bool     // the crosshair is up for a finger to move
+	tapped                       int64    // the drawing under a finger, selected if it lifts there
 	legendPointer                ui.Point // where in the window it was last there
 	// The chart. gen counts the symbol and interval switches: an answer for
 	// an earlier one arrives with an older gen and is dropped.
@@ -92,6 +94,7 @@ type cell struct {
 	// of one being dragged.
 	paperHits []paperHit
 	grab      paperGrab
+	alertGrab alertGrab
 
 	// What waits for the bars: a range of the bottom bar's to fit, by
 	// key, and a time to go to (Unix ms, 0 for none).
@@ -107,6 +110,9 @@ type cell struct {
 	paneFocus    *paneTarget         // nil for the normal layout; temporary, never saved
 	indCollapsed bool                // the rows of those over the candles folded away
 	legendBox    ui.Rect             // the legend over the candles in the chart, as the last frame had it
+	legendRows   []ui.Element        // its rows, each as wide as what it shows
+	legendRects  []ui.Rect           // and their boxes in the chart
+	legendRev    int                 // counts the changes of legendRects
 
 	// The comparison symbols overlaid on this chart.
 	compares       []*compareSeries

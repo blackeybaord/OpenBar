@@ -65,13 +65,13 @@ func (a *application) favAt() (float32, float32) {
 }
 
 // favSpot is where the bar goes. When the docked Order Book panel narrows the
-// chart and the bar is kept near its top-right default, step it visually below
+// chart, or a tablet's screen does, and the bar is kept near its top-right default, step it visually below
 // the chart legend without mutating FavX/FavY so it returns to the top-right
-// corner once the panel closes.
+// corner once there is room.
 func (a *application) favSpot() (float32, float32) {
 	rw, rh := a.favRoom()
 	x, y := float32(a.set.FavX)*rw, float32(a.set.FavY)*rh
-	if !a.set.OrderBook && !a.set.GEX || a.set.FavY > 0.05 || a.area.W <= 0 || len(a.cells) == 0 {
+	if !a.mobile && !a.set.OrderBook && !a.set.GEX || a.set.FavY > 0.05 || a.area.W <= 0 || len(a.cells) == 0 {
 		return x, y
 	}
 	w, h := a.favSize()
