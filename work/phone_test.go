@@ -599,3 +599,16 @@ func TestPhoneAlertNotifyFits(t *testing.T) {
 		}
 	}
 }
+
+// A menu the window draws, as Android has none of its own, is a finger's to
+// tap.
+func TestPhoneMenusTakeAFinger(t *testing.T) {
+	_, tt := phoneApp(393, 759)
+	click(t, tt, "更多功能")
+	tt.Frame()
+	r, ok := tt.Find("回放")
+	next, ok2 := tt.Find("模拟交易")
+	if !ok || !ok2 || next.Y-r.Y < 44 {
+		t.Errorf("rows of the menu at %+v and %+v, less than 44 apart", r, next)
+	}
+}

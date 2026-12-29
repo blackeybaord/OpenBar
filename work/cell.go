@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -32,6 +33,7 @@ type cell struct {
 	bars             []market.Bar
 	feedPage         *feedPage // shared live history; replay cuts and older pages are private
 	view             view
+	awayZoom         float32 // the chart's own zoom while on 分时: see ownZoom
 	glide            glide   // the mouse wheel's zoom or pan easing in
 	plotW, plotH     float32 // the candles' pane
 	boxH             float32 // the whole chart, the time axis too
@@ -146,12 +148,23 @@ func newCell(cs chartSettings, st style) *cell {
 			Hidden: sp.Hidden,
 		})
 	}
+	zoom := cmp.Or(cs.Spacing, defaultView().spacing)
 	return &cell{
 		symbol: cs.Symbol, interval: cs.Interval, indicators: cs.Indicators, compares: compares,
 		indCollapsed: cs.IndCollapsed, compareAutoPct: cs.CompareAutoPct,
-		view: defaultView(), scaleMode: st.Scale, homeShown: float32(st.RightBars),
+		view: view{spacing: zoom, offset: float32(st.RightBars)}, awayZoom: zoom,
+		scaleMode: st.Scale, homeShown: float32(st.RightBars),
 		series: map[int64]*series{}, paneViews: map[int64]*paneView{}, textBox: map[int64]ui.Rect{},
 	}
+}
+
+// ownZoom is the chart's own zoom. 分时 fits its session, and what it is
+// zoomed to there is not the chart's: that is the one from before it.
+func (c *cell) ownZoom() float32 {
+	if c.interval == intradayKey {
+		return c.awayZoom
+	}
+	return c.view.spacing
 }
 
 // saved is what the settings keep of the cell.
@@ -160,8 +173,12 @@ func (c *cell) saved() chartSettings {
 	for _, cs := range c.compares {
 		compares = append(compares, compareSpec{Symbol: cs.Symbol, Color: cs.Color, Hidden: cs.Hidden})
 	}
+	spacing := c.ownZoom()
+	if spacing == defaultView().spacing {
+		spacing = 0
+	}
 	return chartSettings{Symbol: c.symbol, Interval: c.interval, Indicators: c.indicators, Compares: compares,
-		IndCollapsed: c.indCollapsed, CompareAutoPct: c.compareAutoPct}
+		IndCollapsed: c.indCollapsed, CompareAutoPct: c.compareAutoPct, Spacing: spacing}
 }
 
 // on runs fn with c as the cell, as for building, drawing or handling it.

@@ -65,7 +65,7 @@ func TestTqPasswordMovesIntoVault(t *testing.T) {
 
 	a := testAppFrom(loadSettings(file))
 	a.file = file
-	bundle, _, err := a.bundle(a.set.SyncAt)
+	bundle, err := a.bundle(a.set.SyncAt)
 	if err != nil || strings.Contains(string(bundle), "TqPass") || strings.Contains(string(bundle), "tq-secret-pass") {
 		t.Fatalf("the bundle carries the password or its store: %v\n%s", err, bundle)
 	}
@@ -109,7 +109,7 @@ func TestFeedKeysMoveIntoVault(t *testing.T) {
 	}
 	a := testAppFrom(s)
 	a.file = file
-	bundle, _, err := a.bundle(a.set.SyncAt)
+	bundle, err := a.bundle(a.set.SyncAt)
 	if err != nil || strings.Contains(string(bundle), "secret") || strings.Contains(string(bundle), "TokenIn") || strings.Contains(string(bundle), "KeyIn") {
 		t.Fatalf("the bundle carries a key or its store: %v\n%s", err, bundle)
 	}

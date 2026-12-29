@@ -58,12 +58,14 @@ func (c *compiler) record(v cx) (func(m *Machine) float64, int) {
 	return func(m *Machine) float64 {
 		x := v.f(m)
 		m.buf[b][m.i] = x
+		m.value(b, x)
 		return x
 	}, b
 }
 
 // win is the last n values of buffer b up to the bar, nil while fewer.
 func win(m *Machine, b, n int) []float64 {
+	m.takes(b, n)
 	if n < 1 || m.i < n-1 {
 		return nil
 	}
@@ -71,6 +73,7 @@ func win(m *Machine, b, n int) []float64 {
 }
 
 func past(m *Machine, b, k int) float64 {
+	m.takes(b, k+1)
 	if k < 0 || k > m.i {
 		return nan
 	}
@@ -114,6 +117,7 @@ func (c *compiler) window(src, ln cx) func(*Machine) []float64 {
 		hist := src.hist
 		return func(m *Machine) []float64 {
 			n := length(ln.f(m))
+			m.takes(src.histSlot-1, n)
 			if n < 1 || m.i < n-1 {
 				return nil
 			}
@@ -180,11 +184,11 @@ func (c *compiler) smooth(src, ln cx, alpha func(n int) float64) cx {
 	return numX(func(m *Machine) float64 {
 		v := rec(m)
 		n := length(ln.f(m))
-
+		w := win(m, b, n)
 		if m.i > 0 && !math.IsNaN(m.history(o, 1)) && n >= 1 {
 			al := alpha(n)
 			m.regs[o] = al*v + (1-al)*m.history(o, 1)
-		} else if w := win(m, b, n); w != nil && !anyNaN(w) {
+		} else if w != nil && !anyNaN(w) {
 			m.regs[o] = mean(w)
 		} else {
 			m.regs[o] = nan

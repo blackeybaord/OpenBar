@@ -34,7 +34,7 @@ func (r *replayState) subbed() bool { return len(r.sub) > 0 }
 func (a *application) stepOptions() []string {
 	var out []string
 	for _, key := range replaySteps {
-		if iv, ok := intervalOf(key); ok && iv.ms < a.intervalMs() {
+		if iv, ok := intervalOf(key); ok && formsBars(iv.ms, a.intervalMs()) {
 			out = append(out, key)
 		}
 	}
@@ -145,7 +145,7 @@ func (a *application) loadSubSteps() {
 	a.spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		sub := stepBars(ctx, feed, sym, key, iv.ms, from, until)
+		sub, _ := stepBars(ctx, feed, sym, key, iv.ms, from, until)
 		a.post(func() {
 			a.on(cell, func() {
 				if r := &a.replay; r.active && r.stepGen == gen {
@@ -157,23 +157,90 @@ func (a *application) loadSubSteps() {
 }
 
 // stepBars are sym's bars of key opening in [from, until), paged forward
-// from from, as many as replayStepPages pages hold.
-func stepBars(ctx context.Context, feed market.Feed, sym, key string, ms, from, until int64) []market.Bar {
-	var out []market.Bar
-	start := from
+// from from, as many as replayStepPages pages hold, and the time it has them
+// all up to.
+func stepBars(ctx context.Context, feed market.Feed, sym, key string, ms, from, until int64) (out []market.Bar, upTo int64) {
+	upTo = from
 	for range replayStepPages {
-		if start >= until {
+		if upTo >= until {
 			break
 		}
-		got, err := feed.Klines(ctx, sym, key, start+1000*ms-1, 1000)
-		got = slices.DeleteFunc(got, func(b market.Bar) bool { return b.T < start || b.T >= until })
-		if err != nil || len(got) == 0 {
+		got, end, err := barsAfter(ctx, feed, sym, key, ms, upTo-1, until-1)
+		if err != nil {
 			break
 		}
-		out = append(out, got...)
-		start = got[len(got)-1].T + ms
+		out, upTo = append(out, got...), end+1
 	}
-	return out
+	return out, upTo
+}
+
+// ownSteps are bars of a chart following another market's replay, of the size
+// that one steps by: every one of step opening in [from, upTo).
+type ownSteps struct {
+	step       string
+	from, upTo int64
+	bars       []market.Bar
+	asked      *int      // the asking under way, nil for none
+	failed     time.Time // when one last did not bring those wanted
+}
+
+// ownForming is what the chart's bar opening at from is made of by the time
+// p, a replay of another market, has got to: the chart's own bars of p's
+// step, ms long, that had closed by then. It is nil with none, or while they
+// are asked for, which has the charts follow again once they come.
+func (a *application) ownForming(from int64, p *replayPending, ms int64) []market.Bar {
+	r := &a.replay
+	o := &r.own
+	if o.step != p.step || from < o.from || p.at > o.upTo {
+		a.loadOwnSteps(p.step, ms, from, p.at)
+		return nil
+	}
+	i := firstBarAt(o.bars, from)
+	n := i
+	for n < len(o.bars) && o.bars[n].T+ms <= p.at {
+		n++
+	}
+	if n == i {
+		return nil
+	}
+	return slices.Clone(o.bars[i:n])
+}
+
+// loadOwnSteps asks for the chart's bars of step from from on, a few
+// thousand of them, to reach at.
+func (a *application) loadOwnSteps(step string, ms, from, at int64) {
+	o := &a.replay.own
+	if o.step == step && (o.asked != nil || time.Since(o.failed) < olderPause) {
+		return
+	}
+	ask := new(int)
+	if o.step != step {
+		*o = ownSteps{step: step}
+	}
+	o.asked = ask
+	cell, sym, iv, feed := a.cell, a.symbol, a.interval, a.barFeedFor(a.symbol, step)
+	until := a.replay.full[len(a.replay.full)-1].T + a.intervalMs()
+	a.spawn(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		got, upTo := stepBars(ctx, feed, sym, step, ms, from, until)
+		a.post(func() {
+			o := &cell.replay.own
+			if o.asked != ask || cell.symbol != sym || cell.interval != iv {
+				return
+			}
+			o.asked = nil
+			if len(got) == 0 || upTo < at {
+				o.failed = time.Now()
+			}
+			if len(got) == 0 {
+				return
+			}
+			o.from, o.upTo, o.bars = from, upTo, got
+			a.on(cell, a.syncReplays)
+			a.publishUI()
+		})
+	})
 }
 
 // startSubSteps steps the replay by sub, the bars asked for from the cut's

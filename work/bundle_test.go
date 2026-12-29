@@ -16,29 +16,34 @@ func TestWatchSyncPostsOnlyForChangedFolder(t *testing.T) {
 	dir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
 		a := testApp()
+		a.spawn = spawnSync
 		var posts atomic.Int32
-		a.post = func(func()) { posts.Add(1) }
+		var joining atomic.Bool
+		run := a.post
+		a.post = func(fn func()) {
+			if joining.Load() {
+				run(fn)
+				return
+			}
+			posts.Add(1)
+		}
 		a.watchSync()
 		wait := func() { time.Sleep(syncEvery + time.Millisecond); synctest.Wait() }
 		wait()
 		if posts.Load() != 0 {
 			t.Fatal("disabled sync posted work")
 		}
+		joining.Store(true)
 		a.chooseSyncDir(dir)
 		defer a.stopSync()
-		path := filepath.Join(dir, bundleFile)
-		info, err := os.Stat(path)
-		if err != nil {
+		joining.Store(false)
+		path := filepath.Join(dir, syncFile)
+		if _, err := os.Stat(path); err != nil {
 			t.Fatal(err)
 		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		a.takeSynced(dir, info.ModTime(), data)
 		wait()
 		if posts.Load() != 0 {
-			t.Fatal("unchanged bundle posted work")
+			t.Fatal("unchanged file posted work")
 		}
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
@@ -89,7 +94,7 @@ func TestBundleLeavesAlertWebhooks(t *testing.T) {
 		{ID: 2, Symbol: "ETHUSDT", Price: 2, Cond: "up", Webhook: hook + "2"},
 		{ID: 3, Symbol: "BNBUSDT", Price: 3, Cond: "up", Webhook: hook + "3", NoToast: true, NoDesktop: true},
 	}
-	data, _, err := a.bundle(time.Now())
+	data, err := a.bundle(time.Now())
 	if err != nil || strings.Contains(string(data), "SECRET") {
 		t.Fatalf("the bundle carries a webhook: %v\n%s", err, data)
 	}

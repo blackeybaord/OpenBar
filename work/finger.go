@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,6 +14,7 @@ const (
 	flingTau   = 325 * time.Millisecond // how a chart flung slows, as TradingView's app
 	flingLeast = 0.15                   // the speed, in DIPs a millisecond, that flings it
 	flingMost  = 6
+	fingerRowH = 44
 
 	penTwice = 400         // milliseconds between a double tap's presses, which the system does not count for a pen
 	penNear  = 24          // and DIPs between them
@@ -393,6 +395,18 @@ func (a *application) fling(speed float64, now time.Time) {
 // under it; panning, it has no crosshair.
 func (a *application) fingerDraws() bool {
 	return a.creating != nil || a.drag == dragDrawing || a.drag == dragCreate || a.drag == dragMeasure
+}
+
+// menu is build, whose items a finger can take where the window draws its
+// menus itself, as on Android.
+func (a *application) menu(build func(m *ui.Menu)) func(m *ui.Menu) {
+	if !a.mobile {
+		return build
+	}
+	return func(m *ui.Menu) {
+		m.ItemStyle(s.MinHeight(fingerRowH), s.FontSize(15), s.Padding(4, 14))
+		build(m)
+	}
 }
 
 // gripW is how wide, across, the edge a pointer drags is: w, or for a finger

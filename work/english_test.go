@@ -16,8 +16,19 @@ import (
 
 // An English reader sees no Chinese: not on the chart, its menu, the
 // watchlist or the search, nor in any dialog or any tab of one.
-func TestEnglishShowsNoChinese(t *testing.T) {
-	lang.Set("en")
+func TestEnglishShowsNoChinese(t *testing.T) { showsNone(t, "en", han) }
+
+// Nor does it show simplified characters in traditional Chinese.
+func TestTraditionalShowsNoSimplified(t *testing.T) { showsNone(t, "zh-Hant", simplified) }
+
+// simplified is whether s has a simplified character, one that is no
+// traditional one of another word, 里 of 里昂 or 游 of 游標, too.
+func simplified(s string) bool {
+	return s != "简体中文" && strings.ContainsFunc(s, func(r rune) bool { return lang.Hant(string(r)) != string(r) && !strings.ContainsRune("里游", r) })
+}
+
+func showsNone(t *testing.T, tag string, of func(string) bool) {
+	lang.Set(tag)
 	t.Cleanup(func() { lang.Set("") })
 	a := testApp()
 	a.view.spacing = 10
@@ -36,7 +47,7 @@ func TestEnglishShowsNoChinese(t *testing.T) {
 	chinese := func(where string, texts []string) {
 		t.Helper()
 		for _, s := range texts {
-			if han(s) && !seen[s] {
+			if of(s) && !seen[s] {
 				seen[s] = true
 				t.Errorf("%s: %q", where, s)
 			}
@@ -47,7 +58,7 @@ func TestEnglishShowsNoChinese(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		chinese(where, tt.Texts())
-		shot(t, tt, "en-"+strings.NewReplacer(" ", "-", "›", "").Replace(where))
+		shot(t, tt, tag+"-"+strings.NewReplacer(" ", "-", "›", "").Replace(where))
 	}
 
 	look("chart")
@@ -55,15 +66,15 @@ func TestEnglishShowsNoChinese(t *testing.T) {
 	chinese("chart menu", tt.Menu())
 	tt.CloseMenu()
 
-	click(t, tt, "Chart settings")
+	click(t, tt, lang.T("图表设置"))
 	for _, pg := range settingsPages { // every page, a new one too
 		page := lang.T(pg.label)
 		click(t, tt, page)
 		look("settings › " + page)
 	}
-	click(t, tt, "Cancel")
+	click(t, tt, lang.T("取消"))
 
-	click(t, tt, "Indicators")
+	click(t, tt, lang.T("指标"))
 	for range 12 {
 		look("indicators")
 		tt.Wheel(testPoint(660, 500), 0, 300, false, 0)
@@ -191,7 +202,7 @@ func TestChoosingSpanish(t *testing.T) {
 		click(t, tt, lang.T(pg.label))
 		tt.Frame()
 		for _, s := range tt.Texts() {
-			if han(s) && s != "简体中文" {
+			if han(s) && s != "简体中文" && s != "繁體中文" {
 				t.Errorf("%s: %q", lang.T(pg.label), s)
 			}
 		}
@@ -223,7 +234,7 @@ func TestArabic(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		for _, s := range tt.Texts() {
-			if han(s) && s != "简体中文" {
+			if han(s) && s != "简体中文" && s != "繁體中文" {
 				t.Errorf("%s: %q", state, s)
 			}
 			// After a letter or a mark of the left, a sign reads as it is written.

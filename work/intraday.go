@@ -31,6 +31,7 @@ type intraday struct {
 	ctx       context.Context
 	stop      context.CancelFunc
 	wheel     float32   // a touchpad's scrolling not yet a day
+	until     int64     // what they show ends: where a replay has got to in the day forming, 0 for none
 	keep      time.Time // till then a click beside the dialog is the second of a double click, not one closing it
 }
 
@@ -86,6 +87,9 @@ func (a *application) openIntradayDay(i int, keep time.Time) {
 		decimals: a.chartDecimals(a.bars[i].C), volume: hasVolume(a.symbol), feed: a.barFeed(a.symbol),
 		got: map[int64]*dayMinutes{}, ctx: ctx, stop: stop, keep: keep,
 	}
+	if t := a.bars[i].T; a.replayForming(t) {
+		a.intra.until = a.barEnd(t)
+	}
 	a.drag = dragNone
 	a.loadIntraday()
 }
@@ -109,6 +113,9 @@ func (a *application) loadIntraday() {
 		m := &dayMinutes{}
 		d.got[t] = m
 		from, open, to, minutes := dayWindow(d.sym, t)
+		if d.until > 0 {
+			to = min(to, d.until)
+		}
 		m.minutes = minutes
 		ctx, feed, sym := d.ctx, d.feed, d.sym
 		a.spawn(func() {

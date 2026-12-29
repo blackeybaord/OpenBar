@@ -158,6 +158,12 @@ func (a *application) treeIndicators(t *ui.Theme, k palette, changed func()) {
 					a.treeOpen = false
 					a.openIndicator(id)
 				})
+				if kind.custom != "" {
+					legendButton(t, k, fmt.Sprintf("tree-ind-edit-%d", id), "编辑代码", editIcon).OnClick(func() {
+						a.treeOpen = false
+						a.openEditor(kind.key, "")
+					})
+				}
 				legendButton(t, k, fmt.Sprintf("tree-ind-del-%d", id), "删除指标", trashIcon).OnClick(func() {
 					a.deleteIndicator(id)
 					changed()

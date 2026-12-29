@@ -328,7 +328,7 @@ func weekday(t time.Time) string {
 	if !lang.Chinese() {
 		return t.Weekday().String()[:3]
 	}
-	return "周" + weekdays[t.Weekday()]
+	return lang.T("周" + weekdays[t.Weekday()])
 }
 
 // crossTime is the full time of a bar ivMs long opening at ms, as the

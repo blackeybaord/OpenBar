@@ -1,6 +1,6 @@
 // Package lang says OpenBar's words in the language it shows. The code
-// writes them in Chinese, as OpenBar first spoke; en has them in English,
-// es in Spanish, ar in Arabic.
+// writes them in simplified Chinese, as OpenBar first spoke; hant has them in
+// Taiwan's traditional Chinese, en in English, es in Spanish, ar in Arabic.
 package lang
 
 import (
@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"unicode"
 )
@@ -18,15 +19,22 @@ type language struct {
 	words []map[string]string
 }
 
-var languages = [...]language{{"zh", nil}, {"en", []map[string]string{en}}, {"es", []map[string]string{es, en}}, {"ar", []map[string]string{ar, en}}}
+var languages = [...]language{{"zh", nil}, {"en", []map[string]string{en}}, {"es", []map[string]string{es, en}}, {"ar", []map[string]string{ar, en}},
+	{hantTag, []map[string]string{hant}}}
+
+const hantTag = "zh-Hant"
 
 var shown atomic.Int32 // of languages
 
 // Set shows the language of tag, as mygo.App.Locale names it: Chinese for
-// any of Chinese ("zh-Hans", "zh-Hant") and for none, Spanish for any of
+// any of Chinese ("zh-Hans", "zh-CN") and for none, traditional where the tag
+// or its region writes so ("zh-Hant", "zh-TW", "zh-HK"), Spanish for any of
 // Spanish ("es-MX") and Arabic for any of Arabic, English for the rest.
 func Set(tag string) {
-	base, _, _ := strings.Cut(tag, "-")
+	base, rest, _ := strings.Cut(tag, "-")
+	if base == "zh" && (strings.HasPrefix(rest, "Hant") || rest == "TW" || rest == "HK" || rest == "MO") {
+		base = hantTag
+	}
 	i := slices.IndexFunc(languages[:], func(l language) bool { return l.tag == base })
 	switch {
 	case tag == "":
@@ -37,12 +45,15 @@ func Set(tag string) {
 	shown.Store(int32(i))
 }
 
-// Shown is the language OpenBar shows: "zh", "en", "es" or "ar".
+// Shown is the language OpenBar shows: "zh", "zh-Hant", "en", "es" or "ar".
 func Shown() string { return languages[shown.Load()].tag }
 
-// Chinese is whether OpenBar shows Chinese: where it does not, dates, large
+// Chinese is whether OpenBar shows Chinese, simplified or traditional: where it does not, dates, large
 // numbers and names are written as in English.
-func Chinese() bool { return shown.Load() == 0 }
+func Chinese() bool { return shown.Load() == 0 || Traditional() }
+
+// Traditional is whether it is in traditional characters.
+func Traditional() bool { return Shown() == hantTag }
 
 // T is s, written in Chinese, in the language shown, or in English where it
 // has no word for it: s itself where en has none either, as for a stock's
@@ -55,10 +66,32 @@ func T(s string) string {
 		}
 	}
 	if i := strings.IndexByte(s, '|'); i >= 0 {
-		return s[:i]
+		s = s[:i]
 	}
-	return s
+	return Hant(s)
 }
+
+// Hant is s, in simplified Chinese, in traditional characters where OpenBar
+// shows those, one for one: a stock's name, which hant does not have.
+func Hant(s string) string {
+	if !Traditional() {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if t, ok := hantOf()[r]; ok {
+			return t
+		}
+		return r
+	}, s)
+}
+
+var hantOf = sync.OnceValue(func() map[rune]rune {
+	to, m := []rune(hantChars), map[rune]rune{}
+	for i, r := range []rune(hansChars) {
+		m[r] = to[i]
+	}
+	return m
+})
 
 // F is fmt.Sprintf of format, written in Chinese, in the language shown.
 func F(format string, args ...any) string {

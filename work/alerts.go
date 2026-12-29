@@ -54,6 +54,7 @@ type priceAlert struct {
 	NoToast     bool    `json:"noToast,omitempty"`
 	NoDesktop   bool    `json:"noDesktop,omitempty"`
 	NoSound     bool    `json:"noSound,omitempty"`
+	Mail        bool    `json:"mail,omitempty"`
 	Webhook     string  `json:"webhook,omitempty"`
 	WebhookErr  string  `json:"webhookErr,omitempty"` // why the last POST failed
 	ExpiresAt   int64   `json:"expiresAt,omitempty"`
@@ -229,6 +230,9 @@ func (a *application) fireAlert(al priceAlert, close float64, barT int64, script
 	}
 	if !al.NoSound {
 		a.alertSound()
+	}
+	if al.Mail {
+		a.mailAlert(text, msg)
 	}
 	if al.Webhook != "" {
 		id, hook, body, client := al.ID, al.Webhook, cmp.Or(msg, text), a.webhookHTTP
@@ -438,7 +442,7 @@ func (a *application) dropIndicatorAlert(id int64) {
 
 // addAlert keeps al, watching, and says so.
 func (a *application) addAlert(al priceAlert) {
-	a.alertID++
+	a.alertID = nextID(a.alertID)
 	al.ID, al.Active, al.TriggeredAt = a.alertID, true, 0
 	if al.onIndicators() && al.Drawing == 0 && al.Symbol == a.symbol && (al.Interval == "" || al.Interval == a.interval) && len(a.bars) > 0 {
 		a.seedOneIndicatorAlert(&al, a.bars)
@@ -657,6 +661,7 @@ type alertForm struct {
 	symbol, target, cond, price, note string
 	repeat                            bool // fires every time, not once
 	noToast, noDesktop, noSound, hook bool
+	mail                              bool
 	webhook                           string
 	expiry                            string // a key of alertExpiries, or "keep" the alert's own
 	editID                            int64
@@ -680,7 +685,7 @@ func (f *alertForm) scope(al *priceAlert, interval string) {
 // fires, how it tells and when it expires; or says what is wrong.
 func (f *alertForm) fill(al *priceAlert, now time.Time) bool {
 	al.Note, al.Once = strings.TrimSpace(f.note), !f.repeat
-	al.NoToast, al.NoDesktop, al.NoSound = f.noToast, f.noDesktop, f.noSound
+	al.NoToast, al.NoDesktop, al.NoSound, al.Mail = f.noToast, f.noDesktop, f.noSound, f.mail
 	hook := ""
 	if f.hook {
 		hook = strings.TrimSpace(f.webhook)
@@ -716,7 +721,7 @@ func (a *application) openAlerts(price float64) {
 	a.alertsOpen = true
 	f := a.af
 	a.af = alertForm{symbol: a.symbol, target: "price", cond: cmp.Or(crossingOf(f.cond), "cross"), repeat: f.repeat, price: text, focus: !a.mobile,
-		noToast: f.noToast, noDesktop: f.noDesktop, noSound: f.noSound, hook: f.hook, webhook: f.webhook}
+		noToast: f.noToast, noDesktop: f.noDesktop, noSound: f.noSound, mail: f.mail, hook: f.hook, webhook: f.webhook}
 }
 
 // editAlert opens the alerts with al in the form, to change.
@@ -724,7 +729,7 @@ func (a *application) editAlert(al priceAlert) {
 	defer a.publishUI()
 	f := a.af
 	a.af = alertForm{symbol: cmp.Or(al.Symbol, a.symbol), list: al.List, target: "price", cond: cmp.Or(al.Cond, "cross"), repeat: !al.Once, note: al.Note,
-		noToast: al.NoToast, noDesktop: al.NoDesktop, noSound: al.NoSound, hook: al.Webhook != "", webhook: cmp.Or(al.Webhook, f.webhook),
+		noToast: al.NoToast, noDesktop: al.NoDesktop, noSound: al.NoSound, mail: al.Mail, hook: al.Webhook != "", webhook: cmp.Or(al.Webhook, f.webhook),
 		editID: al.ID, focus: !a.mobile, ands: a.andForms(al)}
 	if al.ExpiresAt > 0 {
 		a.af.expiry = "keep"
@@ -1176,6 +1181,11 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 					a.alertSound() // to hear what it is
 				}
 			}).Key("alert-sound").Style(mygostyle.NoShrink(true)))
+
+			if a.set.Mail.ready() || f.mail {
+				mailValue := ui.NewSignal(f.mail)
+				finger(ui.Checkbox(mailValue, lang.T("邮件")).OnChange(func() { f.mail = mailValue.Peek() }).Key("alert-mail").Style(mygostyle.NoShrink(true)))
+			}
 
 			hookValue = ui.NewSignal(f.hook)
 			finger(ui.Checkbox(hookValue, "Webhook").OnChange(func() { f.hook = hookValue.Peek() }).Key("alert-hook").Style(mygostyle.NoShrink(true)))

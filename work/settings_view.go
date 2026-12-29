@@ -71,6 +71,7 @@ func (a *application) openSettings() {
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
 	a.oandaBefore = a.set.Oanda
 	a.proxyBefore, a.proxyTest = a.set.Proxy, proxyTest{gen: a.proxyTest.gen + 1}
+	a.mailBefore, a.mailTest = a.set.Mail, mailTest{gen: a.mailTest.gen + 1}
 	a.beforeTq = [2]string{a.set.TqUser, a.set.TqPass}
 	a.twelveBefore, a.twelveCheck = a.set.TwelveData, twelveCheck{}
 	a.ashareBefore = a.set.AShareSource
@@ -145,12 +146,7 @@ func (a *application) closeSettings(keep bool) {
 			a.applyTwelve()
 		}
 		if [2]string{a.set.TqUser, a.set.TqPass} != a.beforeTq {
-			a.tq.SetLogin(a.set.TqUser, a.set.TqPass)
-			for _, cl := range a.allCells() { // their charts, failed for the account, load again
-				if market.IsCnFuture(cl.symbol) {
-					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
-				}
-			}
+			a.applyTq()
 		}
 	} else {
 		if a.set.Chart.Theme != a.before.Theme {
@@ -158,7 +154,7 @@ func (a *application) closeSettings(keep bool) {
 		}
 		a.set.Chart = a.before
 		a.set.Oanda = a.oandaBefore
-		a.set.Proxy = a.proxyBefore
+		a.set.Proxy, a.set.Mail = a.proxyBefore, a.mailBefore
 		a.set.TqUser, a.set.TqPass = a.beforeTq[0], a.beforeTq[1]
 		a.set.TwelveData = a.twelveBefore
 		a.set.AShareSource = a.ashareBefore
@@ -173,7 +169,7 @@ func (a *application) closeSettings(keep bool) {
 }
 
 // language is the language OpenBar shows, as the user chose it: "" follows
-// the system's, else "zh-Hans", "en", "es" or "ar". The app's is MyGo's, which keeps
+// the system's, else "zh-Hans", "zh-Hant", "en", "es" or "ar". The app's is MyGo's, which keeps
 // the choice for the next launches; ownLanguage stands in for it in tests.
 type language struct {
 	chosen func() string
@@ -189,7 +185,7 @@ func ownLanguage() language {
 }
 
 // languages are those OpenBar speaks, each named in itself.
-var languages = []option{{"", "跟随系统"}, {"zh-Hans", "简体中文"}, {"en", "English"}, {"es", "Español (beta)"}, {"ar", "العربية (beta)"}}
+var languages = []option{{"", "跟随系统"}, {"zh-Hans", "简体中文"}, {"zh-Hant", "繁體中文"}, {"en", "English"}, {"es", "Español (beta)"}, {"ar", "العربية (beta)"}}
 
 // gearButton opens the settings.
 func (a *application) gearButton(t *ui.Theme, k palette) {
@@ -317,6 +313,12 @@ func section(t *ui.Theme, title string) {
 // sectionNote says what a section is for, under its title.
 func sectionNote(t *ui.Theme, title string) {
 	ui.Text(lang.T(title)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(0, 0, 8, 0))
+}
+
+// buttonsRight is a row of buttons at the dialog's right edge, as its own 取消
+// and 确认 are: the main one last.
+func buttonsRight(buttons func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Padding(6, 0, 0, 0), s.Align(s.Center), s.Justify(s.End)).Children(buttons)
 }
 
 // checkW is how far a dependent check box sits under the one that controls it.
@@ -777,18 +779,25 @@ func (a *application) apiPage(t *ui.Theme, k palette) {
 // imported, or through a folder they all sync.
 func (a *application) syncPage(t *ui.Theme, k palette) {
 	type folderStatus struct {
-		dir, message string
-		offer        *syncOffer
-		at           time.Time
+		dir, message   string
+		at             time.Time
+		lock           syncLock
+		form, deriving bool
+		keyErr, note   string
+		login          bool
+		googleErr      string
+		waits          bool
 	}
-	status := modelValue(a, func() folderStatus { return folderStatus{a.set.SyncDir, a.syncer.err, a.syncer.offer, a.set.SyncAt} })
+	status := modelValue(a, func() folderStatus {
+		return folderStatus{a.syncTarget(), a.syncer.err, a.set.SyncAt, a.syncLockNow(), a.syncer.keyForm, a.syncer.deriving, a.syncer.keyErr, a.syncer.keyNote, a.syncer.login != nil, a.syncer.googleErr, a.syncer.waits}
+	})
 	ui.DynamicOn(status.Get, func(folderStatus) { a.syncFolderControls(t, k) })
 }
 
 func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 	section(t, "配置文件")
 	sectionNote(t, "自选、版面、指标模板、画线、警报、笔记和自己的指标脚本存成一个文件，在另一台电脑上导入。账号、密钥、代理、Webhook 地址和本地接口留在这台电脑上。")
-	ui.Row().Style(s.Gap(8)).Children(func() {
+	buttonsRight(func() {
 		ui.Button(lang.T("导出配置…")).OnClick(func() {
 			a.exportBundle()
 			a.publishUI()
@@ -799,56 +808,80 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 		})
 	})
 
-	section(t, "同步文件夹")
-	sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹：一台改了设置，别的电脑几秒后跟着变。不用账号，也不经过服务器。")
-	row("文件夹", func() {
-		dir := a.set.SyncDir
-		if dir == "" {
-			dir = lang.T("未设置")
-		}
-		ui.Text(dir).Style(s.FontSize(12.5), s.TextColor(t.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip(dir)
-		ui.Button(lang.T("选择…")).Label(lang.T("选择同步文件夹")).OnClick(func() {
-			defer a.publishUI()
-			if a.syncer.pickDir != nil {
-				switch dir, err := a.syncer.pickDir(); {
-				case err != nil:
-					a.syncer.err = err.Error()
-				case dir != "":
-					a.chooseSyncDir(dir)
+	if a.phone && a.hasGoogleAccount() {
+		section(t, "谷歌账号")
+		a.googlePanel(t, k, a.googleStatusNow(), func() {})
+	}
+	if !a.mobile && a.set.SyncTo == "" { // a phone has no folder a cloud drive syncs
+		section(t, "同步文件夹")
+		sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。之后所有电脑都是同一份：自选、图表、指标、画线、警报、笔记和脚本，改哪台都一样。第一次用时，如果文件夹里和这台各有一份，会问你用哪份。不用注册，也不经过服务器。")
+		row("文件夹", func() {
+			dir := a.set.SyncDir
+			if dir == "" {
+				dir = lang.T("未设置")
+			}
+			ui.Text(dir).Style(s.FontSize(12.5), s.TextColor(t.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip(dir)
+			ui.Button(lang.T("选择…")).Label(lang.T("选择同步文件夹")).OnClick(func() {
+				defer a.publishUI()
+				if a.syncer.pickDir != nil {
+					switch dir, err := a.syncer.pickDir(); {
+					case err != nil:
+						a.syncer.err = err.Error()
+					case dir != "":
+						a.chooseSyncDir(dir)
+					}
 				}
+			})
+			if a.set.SyncDir != "" {
+				ui.Button(lang.T("停止同步")).OnClick(func() {
+					a.stopSync()
+				})
 			}
 		})
-		if a.set.SyncDir != "" {
-			ui.Button(lang.T("停止同步")).OnClick(func() {
-				a.stopSync()
-			})
-		}
-	})
-	if o := a.syncer.offer; o != nil {
-		ui.Column().Style(s.Width(s.Fill), s.Margin(6, 0, 0, 0), s.Padding(10, 12), s.Gap(8), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line)).Children(func() {
-			ui.Text(lang.F("这个文件夹里已经有一份 %s 存的配置。用哪一份？", o.b.Saved.Local().Format("2006-01-02 15:04"))).Style(s.FontSize(12.5))
-			ui.Row().Style(s.Gap(8)).Children(func() {
-				ui.PrimaryButton(lang.T("用文件夹里的")).OnClick(func() {
-					a.settleOffer(true)
-				})
-				ui.Button(lang.T("用这台电脑的")).OnClick(func() {
-					a.settleOffer(false)
-				})
-				ui.Button(lang.T("取消")).Label(lang.T("不同步这个文件夹")).OnClick(func() {
-					a.syncer.offer = nil
-					a.publishUI()
-				})
-			})
-		})
 	}
-	if a.set.SyncDir != "" && !a.set.SyncAt.IsZero() {
+	folder := a.set.SyncTo != googleTarget // the account's panel says how it goes there
+	if folder && a.syncTarget() != "" && a.syncer.err == "" && !a.set.SyncAt.IsZero() {
 		row("上次同步", func() {
 			ui.Text(a.set.SyncAt.Local().Format("2006-01-02 15:04:05")).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(t.TextMuted))
 		})
 	}
-	if a.syncer.err != "" {
+	if folder && a.syncer.waits {
+		a.syncWaits(t)
+	}
+	if folder && a.syncer.err != "" {
 		ui.Text(a.syncer.err).Style(s.FontSize(12), s.TextColor(k.down), s.Padding(0, 0, 8, 0))
 	}
+	if a.syncTarget() != "" && !a.syncer.signedOut {
+		a.syncSecretsSection(t, k)
+	}
+}
+
+// syncWaits says that the charts here are not the other devices' for now.
+func (a *application) syncWaits(t *ui.Theme) {
+	ui.Text(lang.T("下单栏、回放或自动交易开着，图表等关掉后再同步")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(6, 0, 0, 0))
+}
+
+// syncPickDialog asks which setup every device is to have from now on, the
+// first time one with its own joins. Closed, nothing syncs.
+func (a *application) syncPickDialog(t *ui.Theme, k palette) {
+	if !a.syncer.asks {
+		return
+	}
+	c := ui.Current()
+	dialogBase(&a.syncer.asks, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.45)))
+		panel.Style(s.Width(func() float32 { return min(440, c.Size().Get().Width-32) }), s.Radius(10), s.Background(k.bg), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: s.RGBA(0, 0, 0, 0.35)})).Label(lang.T("用哪一份配置？"))
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			dialogHeader(t, k, "用哪一份配置？", "先不同步", a.stopSync)
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 24, 24, 24)).Children(func() {
+				ui.Text(lang.F("已经有一份同步的配置（%s 存的），和这台的不一样。选一份，之后所有设备都是它的样子，改哪台都一样。没选的那份会先备份。", a.syncer.asksSaved.Local().Format("2006-01-02 15:04"))).Style(s.FontSize(13), s.TextColor(t.Text), s.Padding(0, 0, 12, 0))
+				buttonsRight(func() {
+					ui.Button(lang.T("用这台的")).OnClick(func() { a.pickSync(pickHere) })
+					ui.PrimaryButton(lang.T("用已同步的")).OnClick(func() { a.pickSync(pickTheirs) })
+				})
+			})
+		})
+	}, a.stopSync)
 }
 
 // tradePage configures live trading's review dialogs and the strategy

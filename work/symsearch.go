@@ -113,6 +113,8 @@ var searchVenues = slices.Concat([]searchVenue{
 	{option{"SSE", "上交所"}, "cn"},
 	{option{"SZSE", "深交所"}, "cn"},
 	{option{"HKEX", "港交所"}, "hk"},
+	{option{"TWSE", "台湾证券交易所"}, "tw"},
+	{option{"TPEX", "台湾柜买中心"}, "tw"},
 	{option{"KRX", "韩国交易所"}, "kr"},
 	{option{"TSE", "东京证券交易所"}, "jp"},
 	{option{"NSE", "印度国家证券交易所"}, "in"},
@@ -642,7 +644,7 @@ func (a *application) navShortcuts() {
 
 // modalOpen is whether a dialog takes the keys.
 func (a *application) modalOpen() bool {
-	return a.dialog || a.indList || a.indDialog || a.drawDialog || a.ed != nil || a.intra != nil || a.symSearch || a.ivq.open || a.alertsOpen || a.gotoOpen || a.treeOpen || a.replay.sim.ReportOpen || a.set.Paper.Acct.ReportOpen || a.stratOpen || a.scr.Open || a.mkt.Open || a.notesOpen || a.sharing.Open || a.urlImport.Open || a.news.Open || a.cal.Open || a.trading.Open || a.realTrade.ReportOpen || a.realTrade.Pending != nil || a.realTrade.Editing != nil
+	return a.syncer.asks || a.dialog || a.indList || a.indDialog || a.drawDialog || a.ed != nil || a.intra != nil || a.symSearch || a.ivq.open || a.alertsOpen || a.gotoOpen || a.treeOpen || a.replay.sim.ReportOpen || a.set.Paper.Acct.ReportOpen || a.stratOpen || a.scr.Open || a.mkt.Open || a.notesOpen || a.sharing.Open || a.urlImport.Open || a.news.Open || a.cal.Open || a.trading.Open || a.realTrade.ReportOpen || a.realTrade.Pending != nil || a.realTrade.Editing != nil
 }
 
 // typing is whether text is being typed outside a dialog: in the search,

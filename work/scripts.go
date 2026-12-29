@@ -180,9 +180,8 @@ func (a *application) pineEnv() (pine.Env, string) {
 	closed := n > 0 && ms > 0 && time.Now().UnixMilli()+a.clock >= a.bars[n-1].T+ms
 	env, key := a.indEnvFor(a.symbol, ms, closed)
 	if a.replay.active {
-		end := a.replayEndAt()
-		env.Security = a.replaySecurity(end)
-		key += fmt.Sprint(" replay ", end)
+		env.Security = a.replaySecurity
+		key += fmt.Sprint(" replay ", a.replayMoment())
 	}
 	return env, key
 }

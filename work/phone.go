@@ -25,6 +25,14 @@ func (a *application) onPhone(size ui.Size) bool {
 	return a.mobile && size.Width > 0 && min(size.Width, size.Height) < phoneSide
 }
 
+// phoneOneChart shows the active chart alone where the layout, a computer's,
+// has several: there is no room for more. Its button shows them all.
+func (a *application) phoneOneChart() {
+	if a.phone && a.shownCells() > 1 {
+		a.maxed = a.active
+	}
+}
+
 func (a *application) phoneShell(sk skin, chart func()) {
 	type screen struct{ watch, wide, draw bool }
 	shown := modelValue(a, func() screen { return screen{a.phoneWatch, a.winW >= phoneSide, a.phoneDraw} })
@@ -97,7 +105,7 @@ func (a *application) phoneHeader(t *ui.Theme, k palette, wide bool) {
 		more.Children(func() {
 			ui.Icon(phoneMoreIcon).Style(mygostyle.Width(20), mygostyle.Height(20), mygostyle.TextColor(t.Text))
 		})
-		more.PopoverMenuButton(a.phoneMoreMenu)
+		more.PopoverMenuButton(a.menu(a.phoneMoreMenu))
 	})
 }
 

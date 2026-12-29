@@ -75,14 +75,22 @@ func layoutCells(layout string) int { return tabLayoutOf(layout).cells }
 // layout or more than there can be, the one shown past the last.
 func fixTabs(s *settings) {
 	if len(s.Tabs) == 0 {
-		s.Tabs = []tabSettings{{Layout: s.Layout, Charts: s.Charts,
-			Active: s.Active, Sync: s.Sync, Splits: s.Splits[layoutIDOf(s.Layout)]}}
+		s.Tabs = tabsOf(*s)
 		s.Tab = 0
 		return
 	}
 	s.Tab = min(max(s.Tab, 0), len(s.Tabs)-1)
+	ids := map[int64]bool{0: true}
 	for i := range s.Tabs {
-		s.Tabs[i].fix()
+		t := &s.Tabs[i]
+		t.fix()
+		if t.ID == 0 {
+			t.ID = int64(i + 1)
+		}
+		if ids[t.ID] {
+			t.ID = nextID(t.ID)
+		}
+		ids[t.ID] = true
 	}
 	// The fields above are the tab shown's: a file torn between the two
 	// keeps the charts it has.
@@ -129,7 +137,7 @@ func tabsOf(set settings) []tabSettings {
 	if len(set.Tabs) > 0 {
 		return set.Tabs
 	}
-	return []tabSettings{{Layout: set.Layout, Charts: set.Charts,
+	return []tabSettings{{ID: 1, Layout: set.Layout, Charts: set.Charts,
 		Active: set.Active, Sync: set.Sync, Splits: set.Splits[layoutIDOf(set.Layout)]}}
 }
 
@@ -194,6 +202,7 @@ func (a *application) showCaptured(i int) {
 	a.maxed, a.splitHeld = -1, ""
 	a.cell = a.activeCell()
 	a.keepTabFed(t)
+	a.syncReplays()
 	a.save()
 }
 
@@ -249,6 +258,7 @@ func (a *application) addTab(ts tabSettings) int {
 	if len(ts.Charts) == 0 {
 		ts.Charts = []chartSettings{{Symbol: a.symbol, Interval: a.interval}}
 	}
+	ts.ID = nextID(0)
 	t := &tab{tabSettings: ts}
 	for _, cs := range ts.Charts {
 		t.cells = append(t.cells, newCell(cloneChart(cs), a.set.Chart))
@@ -369,6 +379,9 @@ func (a *application) tabBar(t *ui.Theme, k palette, bar ui.TitleBar) {
 		a.tabAddButton(t, k)
 		// Left over: the room to drag the window by.
 		ui.Box().Style(mygostyle.Grow(1), mygostyle.Height(mygostyle.Fill)).DragWindow()
+		if a.hasGoogleAccount() {
+			a.accountButton(t, k)
+		}
 	})
 }
 
@@ -445,10 +458,10 @@ func (a *application) tabButton(t *ui.Theme, k palette, i int, afterLit *ui.Sign
 	slot := ui.Box().Key(fmt.Sprintf("tab-%d", i)).Style(mygostyle.Width(width.Get), mygostyle.MinWidth(tabMinWidth), mygostyle.Shrink(1), mygostyle.Height(tabHeight), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("显示标签 %s", label)).
 		Tooltip(lang.T("点击换品种，拖动调整顺序，中键关闭")).Drag(tabDrag{i})
 	slot.OnDrop(func(got tabDrag, _ ui.Point) { a.moveTab(got.i, i) })
-	slot.ContextMenu(func(m *ui.Menu) {
+	slot.ContextMenu(a.menu(func(m *ui.Menu) {
 		m.Item(lang.T("移到新窗口")).ID("tab-window").OnClick(func() { a.post(func() { a.openTabInWindow(i) }) })
 		m.Item(lang.T("关闭标签")).ID("tab-close").Disabled(len(a.tabs) < 2).OnClick(func() { a.closeTab(i) })
-	})
+	}))
 	lit := ui.NewSignal(shown)
 	slot.Group().OnHover(func(over bool) { lit.Set(shown || over) })
 	if shown {

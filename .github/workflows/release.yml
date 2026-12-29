@@ -74,6 +74,7 @@ jobs:
       - name: Build signed artifacts
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          OPENBAR_GOOGLE_SECRET: ${{ secrets.OPENBAR_GOOGLE_SECRET }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: go run tools/release.go build -platform ${{ matrix.platform }} -out outputs
 

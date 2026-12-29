@@ -55,8 +55,9 @@
       <p>用 Google 账号登录是可选的，只用来在你的多台设备之间同步。这个功能还没有随正式版发布，本节从加入该功能的版本起适用。</p>
       <ul>
         <li><strong>能访问什么。</strong>OpenBar 只申请一项权限 <code>drive.appdata</code>，它对应你的云端硬盘里一个专属于 OpenBar 的隐藏文件夹。软件看不到你的其他文件。</li>
-        <li><strong>在那里存什么。</strong>自选、彩旗、画线、警报、笔记、指标模板和你自己的脚本。密码、交易所密钥、交易账户和 Webhook 地址从不同步。</li>
-        <li><strong>在你的设备上存什么。</strong>登录令牌，存在系统的凭据库里；还有你的 Google 账号邮箱，用来显示当前登录的是哪个账号。</li>
+        <li><strong>在那里存什么。</strong>自选、彩旗、画线、警报、笔记、打开的图表和上面的指标、指标模板、保存的布局、你自己的脚本和图表外观。</li>
+        <li><strong>账号和密钥。</strong>只有你设了同步密码才会同步，包括交易所账户和 API Key、数据源账号、邮箱、代理、Webhook 地址，以及下单和本机接口的设置。OpenBar 先在你的设备上加密再上传，Google 和我们都读不到。同步密码忘了，我们没法帮你找回。</li>
+        <li><strong>在你的设备上存什么。</strong>登录令牌和由同步密码生成的加密密钥，都存在系统的凭据库里；还有你的 Google 账号邮箱，用来显示当前登录的是哪个账号。</li>
         <li><strong>谁会收到这些数据。</strong>数据只在你的设备和你自己的云端硬盘之间传输，我们读不到。我们不会出售或分享它，也不会用它投放广告或训练 AI 模型。</li>
       </ul>
       <p>OpenBar 对从 Google API 获得的信息的使用和传输，遵守<a href="https://developers.google.com/terms/api-services-user-data-policy?hl=zh-cn">《Google API 服务用户数据政策》</a>，包括其中的「有限使用」要求。</p>

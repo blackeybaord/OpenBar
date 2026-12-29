@@ -161,6 +161,7 @@ func (a *application) render() {
 		}
 		ui.DynamicOn(phone.Get, func(phone bool) {
 			a.phone = phone // before its parts are built, which read it
+			a.phoneOneChart()
 			if phone {
 				a.phoneShell(sk, chart)
 				return
@@ -331,6 +332,7 @@ func (a *application) dialogs(sk skin) {
 		{func() bool { return a.news.Open }, a.newsDialog},
 		{func() bool { return a.cal.Open }, a.calendarDialog},
 		{func() bool { return a.trading.Open }, a.tradingDialog},
+		{func() bool { return a.syncer.asks }, a.syncPickDialog},
 		{func() bool { return a.realTrade.Pending != nil || a.realTrade.Editing != nil || a.realTrade.ReportOpen }, a.realTradingDialog},
 	}
 	for _, dialog := range list {
@@ -992,9 +994,9 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		// ContextMenu would open for a finger held too, which the crosshair
 		// is for: a trackpad's click opens it, by the pointer.
 		at := ui.Box().Key("chart-menu").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0), mygostyle.Width(1), mygostyle.Height(1), ui.LivePose(func() mygostyle.Transform { menuOpen.Get(); return mygostyle.Transform{X: hx, Y: hy} })).PassThrough(true)
-		at.PopoverMenuButton(menu, ui.PopoverMenuButtonOptions{Open: menuOpen})
+		at.PopoverMenuButton(a.menu(menu), ui.PopoverMenuButtonOptions{Open: menuOpen})
 	} else {
-		box.ContextMenu(menu)
+		box.ContextMenu(a.menu(menu))
 	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		a.on(cl, func() {
@@ -1981,26 +1983,32 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 			})
 		})
 		type values struct {
-			price, move, pct, vol string
-			ink                   mygostyle.Color
+			price, move, pct string
+			ink              mygostyle.Color
 		}
 		day := modelValue(a, func() dayOpen { return a.dayOpens[sym] })
 		quote := ui.NewMemo(func() values {
 			day.Get()
 			a.watchRevision.Get()
 			q, hasQ := a.quotes[sym]
-			price, move, pct, vol, col := "—", "", "", "", t.TextMuted
-			if hasQ && q.QuoteVolume > 0 {
-				vol = formatVolume(q.QuoteVolume)
-			}
+			price, move, pct, col := "—", "", "", t.TextMuted
 			if hasQ {
 				price = a.commaPrice(sym, q.Last)
 				if chg, ok := a.change(sym, q); ok { // from when the day began
 					move, pct, col = a.signedPrice(sym, q.Last-q.Last/(1+chg)), lang.Signed(fmt.Sprintf("%+.2f%%", chg*100)), k.move(chg)
 				}
 			}
-			return values{price, move, pct, vol, col}
+			return values{price, move, pct, col}
 		})
+		size := func(of func(string) (float64, bool)) func() string {
+			return ui.NewMemo(func() string {
+				a.watchRevision.Get()
+				if v, ok := of(sym); ok {
+					return formatVolume(v)
+				}
+				return "—"
+			}).Get
+		}
 		for _, n := range nums {
 			cell := func(s func() string, size float32, ink func() mygostyle.Color) ui.Element {
 				return ui.Text(s).Style(mygostyle.FontSize(size), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(ink), mygostyle.Width(n.w), mygostyle.NoShrink(true), mygostyle.TextAlign(mygostyle.End), mygostyle.SingleLine(true))
@@ -2013,7 +2021,9 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 			case "pct":
 				cell(func() string { return quote.Get().pct }, 13, func() mygostyle.Color { return quote.Get().ink }).Style(mygostyle.FontWeight(500))
 			case "vol":
-				cell(func() string { return quote.Get().vol }, 13, func() mygostyle.Color { return t.TextMuted })
+				cell(size(a.turnover), 13, func() mygostyle.Color { return t.TextMuted })
+			case "cap":
+				cell(size(a.marketCap), 13, func() mygostyle.Color { return t.TextMuted })
 			case "ext":
 				a.extCell(t, k, sym, n.w)
 			}
@@ -2133,7 +2143,7 @@ func commas(s string) string {
 }
 
 // sortBy is how the watchlist's sections are sorted: by col ("sym", "last",
-// "chg", "pct", "ext", "vol"), high to low when desc; "" as dragged.
+// "chg", "pct", "ext", "vol", "cap"), high to low when desc; "" as dragged.
 type sortBy struct {
 	Col  string `json:",omitempty"`
 	Desc bool   `json:",omitempty"`

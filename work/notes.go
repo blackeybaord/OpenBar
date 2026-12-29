@@ -85,7 +85,7 @@ func (a *application) addNote(sym, text, author string) (chartNote, bool) {
 			price = q.Last
 		}
 	}
-	a.noteID++
+	a.noteID = nextID(a.noteID)
 	note := chartNote{
 		ID:        a.noteID,
 		Text:      text,

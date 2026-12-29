@@ -30,9 +30,11 @@ const (
 
 // syncSettings are what the layout's charts follow of the active one, as
 // TradingView's Sync in layout: its market, its bars, where the pointer is
-// (the crosshair) and the time in sight.
+// (the crosshair) and the time in sight. OwnReplay has charts of other
+// markets keep out of a replay, which they go along with otherwise.
 type syncSettings struct {
 	Symbol, Interval, Crosshair, Time bool
+	OwnReplay                         bool `json:",omitempty"`
 }
 
 // crossPoint is where the crosshair is: on which chart, at what bar's time
@@ -639,6 +641,12 @@ func (a *application) layoutChoices(t *ui.Theme, k palette) {
 					}
 				}).Key("sync-" + o.name).Tooltip(lang.T(o.tip))
 			}
+			replays := ui.NewSignal(!sync.OwnReplay)
+			ui.Checkbox(replays, lang.T("回放")).OnChange(func() {
+				sync.OwnReplay = !replays.Peek()
+				a.save()
+				a.joinReplays()
+			}).Key("sync-回放").Tooltip(lang.T("回放一个图表，其他品种的图表也一起回放到同一时间"))
 		})
 		a.tabsMenu(t, k)
 		a.workspaces(t, k)

@@ -63,6 +63,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 | **外汇（24 对）** | `FX:EURUSD`、`FX:USDJPY`、`FX:USDCNH`、`FX:USDRON` | Yahoo Finance（主要/交叉/人民币货币对，以及美元、欧元、英镑、瑞郎、加元、日元兑罗马尼亚列伊） | 按伦敦 0 点切日，小时线拼日线（730 天），无成交量柱 |
 | **美股与 ETF** | `US:NVDA`、`US:AAPL`、`US:QQQ` | Nasdaq 本机全量清单 + Yahoo Finance | 盘中价格，本机秒出结果，内置 90+ 常用中文名与公开公司图标 |
 | **沪深 A 股与指数** | `SSE:600795`、`SSE:000001`、`SZSE:399006` | **自动 / 东方财富 / 腾讯 / 通达信** | 「设置 › 数据源」选源，顶栏选复权；股票日及以上周期默认前复权，通达信不复权 |
+| **台股与加权指数** | `TWSE:2330`、`TPEX:6488`、`TWSE:0050`、`TWSE:TAIEX` | 证交所与柜买中心行情网站 + Yahoo Finance | 上市、上柜股票和 ETF 共约 2400 只，搜代码、繁体或简体名称都行；报价和最新 K 线是交易所的，盘中每 5 秒更新。历史 K 线来自 Yahoo，刚打开分钟图时最近约 20 分钟会先空着，随后补上。成交量按股计，不含零股；没有权证。交易所的行情接口没有公开文档，将来可能变 |
 | **港股与指数** | `HKEX:00700`、`HKEX:HSI`、`HKEX:HSTECH` | **东方财富优先 + 腾讯行情自动兜底** | 国内直连、前复权，小时线按港交所开盘时段对齐 |
 | **韩股与 VIX** | `KRX:000660`、`CBOE:VIX` | Yahoo Finance | KOSPI 主板晚 20 分钟，Cboe VIX 晚 15 分钟 |
 | **日股与日经 225** | `TSE:7203`、`TSE:130A`、`TVC:NI225` | Yahoo Finance + 东方财富搜索 | 东京证券交易所晚 20 分钟，日经 225 晚 30 分钟；可用中文名（`丰田`）或代码（`7203`）搜索 |
@@ -80,7 +81,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 - **Binance 现货**：`data-api.binance.vision` 与 `data-stream.binance.vision`，无需 API Key，币种图标来自 `www.binance.com` / `bin.bnbstatic.com` 并本地缓存。
 - **币安永续、Bybit、MEXC、Yahoo（期货/外汇/美股/韩股/日股/VIX）**：在中国大陆访问需开启系统代理（Windows「设置 › 网络和 Internet › 代理」、macOS「系统设置 › 网络 › 代理」或 `HTTPS_PROXY` / `HTTP_PROXY` 环境变量）。OpenBar 会自动重读系统代理，无需重启。
-- **应用内代理**：「设置 › 网络」可以给 OpenBar 单独设 HTTP、HTTPS 或 SOCKS5 代理（支持用户名密码），确认后马上生效，REST 和 WebSocket 都走它；默认跟随系统。密码存在系统凭据库（Linux 存在设置文件），不进导出和同步。本机地址和通达信行情不走代理。
+- **应用内代理**：「设置 › 网络」可以给 OpenBar 单独设 HTTP、HTTPS 或 SOCKS5 代理（支持用户名密码），确认后马上生效，REST 和 WebSocket 都走它；默认跟随系统。密码存在系统凭据库（Linux 存在设置文件），不进导出；设了同步密码才会加密同步，指向本机的代理不同步。本机地址和通达信行情不走代理。
 - **美股与中文名**：美股代码清单每周从 `www.nasdaqtrader.com` 缓存到本机；其他美股、A 股与港股中文名按需查询 `searchapi.eastmoney.com`（国内直连）；美股图标来自 Financial Modeling Prep 公开 logo 并缓存一次。
 - **A 股自动模式与港股双源机制**：东方财富的 `push2` 报价与 `push2his` K 线独立冷却。东财报错或进入冷却期时，腾讯行情（`web.ifzq.gtimg.cn`、`ifzq.gtimg.cn`、`qt.gtimg.cn`）提供 K 线、实时轮询、报价和品种信息。冷却结束后重新尝试东财。
 - **A 股数据源**：在「设置 › 数据源」的单个下拉框中选择自动、东方财富、腾讯行情或通达信。点击「确认」后应用并保存，所有 A 股图表、实时 K 线与报价一起切换；「取消」保留原选择。手动模式只使用所选源，失败时显示错误。自动模式优先东财、腾讯兜底，可选通达信补充分钟历史。港股始终使用东财与腾讯的自动路由。
@@ -163,13 +164,13 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 - 填写交易所原生交易对代码。Binance、Bitget 使用 `BTCUSDT`，Gate 使用 `BTC_USDT`，OKX 现货使用 `BTC-USDT`，永续使用 `BTC-USDT-SWAP`。OKX 永续数量单位是张；Bitget 现货市价买入选择计价币数量时按计价币金额下单。
 - 先启用本次会话交易，再核对并确认每笔操作；可在 **设置 › 交易** 按操作关闭确认。网络请求失败时成交状态可能未知，应先刷新订单再决定是否重下。
 
-密钥单独保存在 `settings.json` 同目录下的 `trading/accounts.json`。支持 POSIX 权限的系统上，目录权限为 `0700`，文件权限为 `0600`。密钥本身存进系统凭据库（macOS 钥匙串、Windows DPAPI、Linux Secret Service），没有凭据库时才明文留在该文件里。它不参与 OpenBar 的配置导出与同步。账户数据按需刷新，未接入私有账户 WebSocket。交易窗口的交易对独立于图表品种。
+密钥单独保存在 `settings.json` 同目录下的 `trading/accounts.json`。支持 POSIX 权限的系统上，目录权限为 `0700`，文件权限为 `0600`。密钥本身存进系统凭据库（macOS 钥匙串、Windows DPAPI、Linux Secret Service），没有凭据库时才明文留在该文件里。它不参与 OpenBar 的配置导出；只有在「设置 › 同步」设了同步密码才会同步，而且先在本机加密（Argon2id、AES-256-GCM）。账户数据按需刷新，未接入私有账户 WebSocket。交易窗口的交易对独立于图表品种。
 
 交易所负责校验价格档位、数量精度、最小金额、API 权限与账户模式。API 需要具备相应的读取和交易权限。模拟环境使用独立的模拟 API 密钥。Bitget 支持经典账户 v2 与 UTA v3 统一交易账户，配置时须选择 API 密钥所属的账户类型。止盈止损分别提交为交易所订单，应核对每笔结果，并按需要撤销剩余保护单。
 
 ## OpenBar 与 TradingView 桌面版对比
 
-| 对比维度 | OpenBar（v0.20.11） | TradingView 桌面版（免费档） |
+| 对比维度 | OpenBar（v0.20.13） | TradingView 桌面版（免费档） |
 |---|---|---|
 | **底层架构与体积** | Go + MyGo 原生编译（DMG 5.5 MB / ZIP 7.2 MB） | Electron / Chromium 封装，体积与内存占用较大 |
 | **账号与订阅费用** | MIT 开源免费，看图免登录、免 API Key、无广告 | 需注册账号，多项核心功能需按月付费订阅 |
@@ -180,7 +181,7 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 | **技术扫描器与 L2 盘口** | 自选并行技术扫描器（`Alt+S`）与 Binance/Bybit 实时 L2 深度（`Alt+D`） | 网页版带扫描器；Level 2 深度需付费行情或券商接入 |
 | **本地接口、CSV 导出与笔记** | 按需开启的 `127.0.0.1` Agent HTTP 接口、一键 CSV 导出与交易笔记（`Alt+N`） | 导出 CSV 需付费档位；无本地 Agent HTTP 接口 |
 | **多市场与 A 股/港股稳定性** | 10 类市场，含国内期货与日股，A 股/港股支持东财+腾讯双源自动兜底 | 全球交易所更全，支持购买交易所官方实时数据 |
-| **实盘下单与云端同步** | 支持 Binance、OKX、Bitget 现货及永续交易，API 密钥保存在本机；图表配置支持通过同步文件夹跨设备同步 | 支持券商直连实盘下单与多设备云端同步 |
+| **实盘下单与云端同步** | 支持 Binance、OKX、Bitget 现货及永续交易，API 密钥保存在本机；所有设备通过你自己的谷歌云端硬盘或选定的文件夹保持同一份配置和图表，设了同步密码后账户和密钥也加密同步 | 支持券商直连实盘下单与多设备云端同步 |
 
 ---
 
@@ -201,12 +202,14 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 
 ## 下载安装与快速开始
 
-到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.20.11`）：
+到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.20.13`）：
 
-- **macOS 13 及以上**：Apple 芯片下载 `OpenBar-v0.20.11-macos-arm64.dmg`，Intel 下载 `OpenBar-v0.20.11-macos-amd64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
-- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.11-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
-- **Linux（x64，GTK 4.14 及以上）**：安装 `OpenBar-v0.20.11-linux-amd64.deb`（Debian 13+、Ubuntu 24.04+）或 `OpenBar-v0.20.11-linux-amd64.rpm`（Fedora、openSUSE），会自动装好 GTK 并提供 `openbar` 命令；Arch Linux 下载 `PKGBUILD` 后运行 `makepkg -si`；也可以运行 `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh` 装到当前用户的 `~/.local`，这样应用内更新可用。deb / rpm / PKGBUILD 安装的版本不在应用内更新，随新的安装包升级。
-- **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 外观 › 语言」可手动改，另有测试中的西班牙语和阿拉伯语（界面从右到左），没翻到的显示英文）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
+- **macOS 13 及以上**：Apple 芯片下载 `OpenBar-v0.20.13-macos-arm64.dmg`，Intel 下载 `OpenBar-v0.20.13-macos-amd64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
+- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.13-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
+- **安卓 8 及以上（64 位，测试版）**：下载 `OpenBar-v0.20.13-android-arm64.apk` 直接安装。不会自动更新，新版本下载后覆盖安装，设置和数据都在。
+- **iPhone / iPad（iOS 17 及以上，测试版）**：`OpenBar-v0.20.13-ios-unsigned.ipa` 没有签名，不能直接点开安装，要用 AltStore、Sideloadly 这类工具以你自己的 Apple 账号签名后装上。免费账号的签名 7 天到期，要重新签一次。不会自动更新。
+- **Linux（x64，GTK 4.14 及以上）**：安装 `OpenBar-v0.20.13-linux-amd64.deb`（Debian 13+、Ubuntu 24.04+）或 `OpenBar-v0.20.13-linux-amd64.rpm`（Fedora、openSUSE），会自动装好 GTK 并提供 `openbar` 命令；Arch Linux 下载 `PKGBUILD` 后运行 `makepkg -si`；也可以运行 `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh` 装到当前用户的 `~/.local`，这样应用内更新可用。deb / rpm / PKGBUILD 安装的版本不在应用内更新，随新的安装包升级。
+- **界面语言与自动更新**：默认随系统语言自动切换简体中文、繁體中文或 English（「设置 › 外观 › 语言」可手动改，另有测试中的西班牙语和阿拉伯语（界面从右到左），没翻到的显示英文）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
 
 ### MetaTrader 5
 
@@ -405,6 +408,7 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
   - `CANDLE_LIVE=1 go test -run TestExchangesLive ./market`（Bybit / MEXC，需代理）
   - `CANDLE_LIVE=1 go test -run TestYahooForexLive ./market`（Yahoo 外汇，需代理）
   - `CANDLE_LIVE=1 go test -run TestTencentLive -v ./market`（东财/腾讯双源与自动兜底）
+- **繁体中文**：改完 `work/lang/en.go` 后运行 `go run tools/hant.go` 重新生成 `work/lang/hant.go`；用词不对就改 `tools/hant_words.txt`，不要直接改生成的文件。
 - **多语言校验**：所有中文文案通过 `lang.T` / `lang.F` 翻译至 `work/lang/en.go`，`go test ./lang` 与 `TestEnglishShowsNoChinese` 会强制拦截漏翻。
 - **刷新官网与 README 截图**：英文截图运行 `cd work && CANDLE_README=<目录> CANDLE_README_LANG=en go test -run TestReadmeShots .` 与 `python tools/shots.py <目录> docs/screenshots/en`；中文截图去掉 `CANDLE_README_LANG=en` 输出到 `docs/screenshots`（需 Pillow，可用 `uv run --with pillow python ...`）。
 
@@ -413,9 +417,9 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 图标母版位于 [docs/icon.svg](docs/icon.svg) 与 [docs/icon-macos.svg](docs/icon-macos.svg)。改版本或图标后重新生成两份 `.syso`：
 
 ```powershell
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.20.11 --file-version 0.20.11 --original-filename OpenBar.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.20.13 --file-version 0.20.13 --original-filename OpenBar.exe
 cd cmd/candleshim
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.20.11 --file-version 0.20.11 --original-filename Candle.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.20.13 --file-version 0.20.13 --original-filename Candle.exe
 ```
 
 重新生成 macOS 图标：
@@ -424,10 +428,18 @@ go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../asset
 go run tools/macicon.go docs/icon-macos.svg work/assets/icon-macos.png
 ```
 
-iOS 图标不能透明、圆角由系统裁，要用铺满的那张；`mygo.json` 没有单独的 iOS 图标字段，打 iOS 包前把 `icon` 临时改成 `assets/icon-ios.png`，否则四周会有白边：
+iOS 图标不能透明、圆角由系统裁，要用铺满的那张；`mygo.json` 没有单独的 iOS 图标字段，`tools/release.go` 打 iOS 包时会临时换上，自己用 `mygo build` 打包前要把 `icon` 临时改成 `assets/icon-ios.png`，否则四周会有白边：
 
 ```sh
 go run tools/macicon.go docs/icon-ios.svg work/assets/icon-ios.png
+```
+
+### 构建安卓版
+
+需要 Android SDK、NDK 和 JDK 17 以上，`mygo doctor` 会检查。在 `work/` 里运行 `mygo build -platform android/arm64`，APK 在 `outputs/android/`。没有设 `android.keystore` 时用调试密钥签名，和发布的安装包不能互相覆盖，只适合自己装。安卓图标的前景图改了之后重新生成：
+
+```sh
+go run tools/macicon.go docs/icon-android.svg work/assets/icon-android.png
 ```
 
 ### 发版流程
@@ -444,18 +456,18 @@ go run tools/macicon.go docs/icon-ios.svg work/assets/icon-ios.png
 3. 生成或编辑 [`CHANGELOG.md`](CHANGELOG.md) 顶部的 `## <版本>` 说明：
 
    ```sh
-   openbar-release changelog 0.20.11
+   openbar-release changelog 0.20.13
    ```
 
 4. 一键测试、改版本号、提交打 tag 并发布：
 
    ```sh
    # 本机全并行签名构建 + 并发上传（私钥不出本机）
-   openbar-release cut 0.20.11 -mode local
+   openbar-release cut 0.20.13 -mode local
 
    # 或仅推送 tag，由 GitHub Actions (.github/workflows/release.yml) 各平台并行构建发布
    # （需先在仓库 Secrets 配置 MYGO_UPDATER_PRIVATE_KEY）
-   openbar-release cut 0.20.11 -mode tag
+   openbar-release cut 0.20.13 -mode tag
    ```
 
 分步调用同样支持：`openbar-release bump <版本>`、`openbar-release build`、`openbar-release upload -publish`。私钥默认读取 `$HOME/Library/Application Support/mygo/update-keys/Candle/mygo-update.key`（权限 600，绝不提交到仓库），也可通过 `MYGO_UPDATER_PRIVATE_KEY` 传入；公钥配置在 `work/mygo.json` 的 `updates.publicKey`。

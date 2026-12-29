@@ -52,11 +52,14 @@ type compareProjection struct {
 	prices, changes []float64
 }
 
-func (cl *cell) project(cs *compareSeries, base []market.Bar, from, to int, percent bool) ([]float64, []float64, bool) {
-	m := &cs.projection
-	b, c := cl.barStamp(base), stampBars(cs.Bars)
+func (a *application) project(cs *compareSeries, base []market.Bar, from, to int, percent bool) ([]float64, []float64, bool) {
+	m, comp := &cs.projection, cs.Bars
+	if a.replay.active {
+		comp = a.replayed(comp, a.interval)
+	}
+	b, c := a.barStamp(base), stampBars(comp)
 	if m.base != b || m.comp != c || m.from != from || m.to != to || m.percent != percent {
-		prices, changes, _, ok := projectCompare(base, cs.Bars, from, to, percent)
+		prices, changes, _, ok := projectCompare(base, comp, from, to, percent)
 		*m = compareProjection{b, c, from, to, percent, ok, prices, changes}
 	}
 	return m.prices, m.changes, m.valid

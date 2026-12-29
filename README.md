@@ -63,6 +63,7 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 | **Forex (24 pairs)** | `FX:EURUSD`, `FX:USDJPY`, `FX:USDCNH`, `FX:USDRON` | Yahoo Finance (majors, crosses, CNH/CNY/HKD, and USD/EUR/GBP/CHF/CAD/JPY against RON) | London midnight day boundary, daily bars built from hourly feed (730 days), no volume bars |
 | **US Stocks & ETFs** | `US:NVDA`, `US:AAPL`, `US:QQQ` | Local Nasdaq symbol list + Yahoo Finance | Intraday market quotes, instant local search, public company icons |
 | **China A-Shares & Indices** | `SSE:600795`, `SSE:000001`, `SZSE:399006` | **Auto / Eastmoney / Tencent / TDX** | Source in Settings › Data source; adjustment on the chart toolbar. Daily and longer stock candles default to forward adjustment; TDX is unadjusted |
+| **Taiwan Stocks & TAIEX** | `TWSE:2330`, `TPEX:6488`, `TWSE:0050`, `TWSE:TAIEX` | TWSE and TPEx quote site + Yahoo Finance | About 2,400 listed and OTC shares and ETFs, found by code or by name in traditional or simplified Chinese. Prices and the newest bars are the exchanges', every 5 seconds while they trade. History is Yahoo's: a minute chart just opened lacks about the last 20 minutes until Yahoo has them. Volumes are in shares, without odd lots; no warrants. The quote site has no published API and may change |
 | **Hong Kong Equities** | `HKEX:00700`, `HKEX:HSI`, `HKEX:HSTECH` | **Eastmoney primary + automatic Tencent failover** | Forward-adjusted prices aligned to HKEX trading sessions |
 | **Korea KOSPI & VIX** | `KRX:000660`, `CBOE:VIX` | Yahoo Finance | KOSPI 20-min delayed, Cboe VIX 15-min delayed |
 | **Japan Stocks & Nikkei 225** | `TSE:7203`, `TSE:130A`, `TVC:NI225` | Yahoo Finance + Eastmoney search | Tokyo Stock Exchange 20-min delayed, Nikkei 225 30-min delayed; found by Chinese name (`丰田`) or code (`7203`) |
@@ -79,7 +80,7 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 <summary>Expand data source notes, proxy handling, and local storage paths</summary>
 
 - **System proxy support**: OpenBar automatically picks up OS system proxy settings (Windows Network Proxy / macOS System Settings › Proxy) and `HTTPS_PROXY` / `HTTP_PROXY` environment variables without restarting.
-- **In-app proxy**: Settings › Network gives OpenBar a proxy of its own, HTTP, HTTPS or SOCKS5, with an optional login. It applies as soon as you confirm, to REST and WebSocket alike; the default follows the system. The password stays in the system's credential store (in the settings file on Linux), never in an export or sync. This computer's own addresses and Tongdaxin quotes are not proxied.
+- **In-app proxy**: Settings › Network gives OpenBar a proxy of its own, HTTP, HTTPS or SOCKS5, with an optional login. It applies as soon as you confirm, to REST and WebSocket alike; the default follows the system. The password stays in the system's credential store (in the settings file on Linux), never in an export; it syncs, encrypted, only with a sync password set, and a proxy on this computer itself never does. This computer's own addresses and Tongdaxin quotes are not proxied.
 - **US stocks & logos**: Full Nasdaq ticker list refreshes weekly from `www.nasdaqtrader.com` into local cache; company icons load once from Financial Modeling Prep public logos; crypto icons cache locally from Binance public assets.
 - **A-share Auto and Hong Kong failover**: Eastmoney `push2` quotes and `push2his` candles have independent cooldowns. When Eastmoney fails or enters cooldown, Tencent (`web.ifzq.gtimg.cn`, `ifzq.gtimg.cn`, and `qt.gtimg.cn`) supplies candles, live polling, quotes, and symbol metadata. OpenBar retries Eastmoney after cooldown.
 - **A-share source**: Choose Auto, Eastmoney, Tencent Finance, or TDX in the single dropdown under **Settings › Data source**. **Confirm** applies and saves the source for all A-share charts, live candles, and quotes. **Cancel** keeps the previous source. Manual modes report failures without switching providers. Auto uses Eastmoney first, then Tencent, with optional TDX minute history. Hong Kong always uses automatic Eastmoney and Tencent routing.
@@ -162,13 +163,13 @@ Binance perpetual entry protection is submitted separately after fills. Pending 
 - Enter the exchange's native symbol: `BTCUSDT` on Binance and Bitget, `BTC_USDT` on Gate, `BTC-USDT` for OKX spot, or `BTC-USDT-SWAP` for OKX perpetuals. OKX perpetual quantities are contracts. Bitget spot market buys use quote-currency quantities when quote sizing is selected.
 - Enable trading for the current session, then review and confirm each trade; **Settings > Trade** can skip confirmation per action. A failed network request can have an unknown execution outcome. Refresh orders before submitting again.
 
-Credentials are stored separately from chart settings in `trading/accounts.json` beside `settings.json`. The directory uses mode `0700` and the file uses `0600` where supported by the operating system. The keys themselves go into the system's credential store (macOS Keychain, Windows DPAPI or Linux's Secret Service); only where there is none does the file hold them in plaintext. It is excluded from OpenBar's configuration export and sync. Query results refresh on request; they are not a private-account WebSocket feed. The trading symbol is independent of the chart symbol.
+Credentials are stored separately from chart settings in `trading/accounts.json` beside `settings.json`. The directory uses mode `0700` and the file uses `0600` where supported by the operating system. The keys themselves go into the system's credential store (macOS Keychain, Windows DPAPI or Linux's Secret Service); only where there is none does the file hold them in plaintext. It is excluded from OpenBar's configuration export. It syncs only when you set a sync password in **Settings › Sync**, encrypted on this machine first (Argon2id, AES-256-GCM). Query results refresh on request; they are not a private-account WebSocket feed. The trading symbol is independent of the chart symbol.
 
 The exchange validates tick size, quantity precision, minimum notional, permissions, and account mode. Configure API read/trade permissions on the exchange. Use separate demo credentials for the demo environment. For Bitget, select Classic Account v2 or Unified Trading Account v3 to match the API key’s account. TP/SL submissions are separate exchange orders; inspect their results and cancel any remaining protection orders when appropriate.
 
 ## OpenBar vs. TradingView Desktop
 
-| Criterion | OpenBar (v0.20.11) | TradingView Desktop (Free tier) |
+| Criterion | OpenBar (v0.20.13) | TradingView Desktop (Free tier) |
 |---|---|---|
 | **Runtime & package size** | Native Go + MyGo binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP) | Electron / Chromium wrapper with larger footprint |
 | **Account & pricing** | MIT open-source, free, no login or API key for charting, no ads | Account required; paid plans unlock core charting limits |
@@ -179,7 +180,7 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 | **Screener & L2 Order Book** | Parallel watchlist technical screener (`Alt+S`) and live Binance/Bybit L2 depth (`Alt+D`) | Web screener included; Level 2 DOM requires paid data or broker feed |
 | **Local API, CSV export & notes** | Opt-in `127.0.0.1` HTTP JSON API for local agents, one-click CSV export, per-symbol chart notes (`Alt+N`) | CSV export requires paid plans; no local agent HTTP API |
 | **Market coverage** | 10 public market feeds including China futures, Japan stocks, and Eastmoney + Tencent China/HK failover | Broader global exchanges and paid real-time exchange licenses |
-| **Live broker trading & cloud sync** | Binance, OKX, and Bitget spot/perpetual trading with locally stored API credentials; chart configuration supports folder-based sync | Integrated live brokers and cross-device cloud sync |
+| **Live broker trading & cloud sync** | Binance, OKX, and Bitget spot/perpetual trading with locally stored API credentials; every device shows the same setup and charts through your own Google Drive or a folder you choose, and accounts too, encrypted, with a sync password | Integrated live brokers and cross-device cloud sync |
 
 ---
 
@@ -200,12 +201,14 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## Download & Quick Start
 
-Download `v0.20.11` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
+Download `v0.20.13` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
 
-- **macOS 13+**: Download `OpenBar-v0.20.11-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.11-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
-- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.11-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
-- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.11-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.11-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
-- **Language & self-updates**: Follows OS locale automatically (English or Simplified Chinese; switchable under **Settings › Appearance › Language**, which also has Spanish and right-to-left Arabic in beta: what is not translated yet shows in English). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
+- **macOS 13+**: Download `OpenBar-v0.20.13-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.13-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
+- **Android 8+ (64-bit, beta)**: Download `OpenBar-v0.20.13-android-arm64.apk` and install it. It does not update itself: install a new version over the old one, and your settings and data stay.
+- **iPhone / iPad (iOS 17+, beta)**: `OpenBar-v0.20.13-ios-unsigned.ipa` is not signed, so it does not install by itself: sign and install it with your own Apple account through a tool such as AltStore or Sideloadly. A free account's signature lasts 7 days, then it has to be signed again. It does not update itself.
+- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.13-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
+- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.13-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.13-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
+- **Language & self-updates**: Follows OS locale automatically (English, Simplified or Traditional Chinese; switchable under **Settings › Appearance › Language**, which also has Spanish and right-to-left Arabic in beta: what is not translated yet shows in English). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### MetaTrader 5
 

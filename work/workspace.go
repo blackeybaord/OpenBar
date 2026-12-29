@@ -137,7 +137,9 @@ func (a *application) saveWorkspace(name string) {
 	w := workspace{Name: name, Layout: a.set.Layout, Active: min(a.active, n-1), Sync: a.set.Sync,
 		Splits: slices.Clone(a.set.Splits[a.layoutID()])}
 	for _, c := range a.cells[:n] {
-		w.Charts = append(w.Charts, cloneChart(c.saved()))
+		cs := cloneChart(c.saved())
+		cs.Spacing = 0 // kept layouts sync, and the zoom fits this machine's screen
+		w.Charts = append(w.Charts, cs)
 	}
 	a.set.Workspaces = putNamed(a.set.Workspaces, w, workspaceName)
 	a.set.Workspace = name

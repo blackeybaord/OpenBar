@@ -320,12 +320,12 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 		row.Drag(paneDrag{id}).Style(mygostyle.Cursor(mygostyle.CursorGrab)).Tooltip(lang.T("拖动可上下调整副图顺序"))
 	}
 	if kind.stacks() {
-		row.ContextMenu(func(m *ui.Menu) {
+		row.ContextMenu(a.menu(func(m *ui.Menu) {
 			a.on(owner, func() { a.stackMoveMenu(m, a.indicatorStack(), id, a.restackIndicator) })
 			m.Separator()
 			m.Item(lang.T("指标设置")).ID("settings").OnClick(func() { a.on(owner, func() { a.openIndicator(id) }) })
 			m.Item(lang.T("删除指标")).ID("delete").OnClick(func() { a.on(owner, func() { a.deleteIndicator(id) }) })
-		})
+		}))
 	}
 	hovered := a.legendHeld(k, row, fmt.Sprintf("ind-%d", id), ind.Hidden)
 	button := func(key, label string, icon *ui.SVG) ui.Element {
@@ -347,7 +347,21 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			if short := shorten(param, legendInputs); showInputs && short != "" {
 				title = append(title, span(" "+short, 12, t.TextMuted, 0))
 			}
-			fixedText(title...).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical())).IgnoreInput(drag)
+			name := fixedText(title...).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical())).IgnoreInput(drag)
+			if a.mobile { // a finger's buttons take most of a phone: a long name is cut while they are out
+				buttons := float32(3)
+				for _, more := range []bool{kind.custom != "" && kind.broken == "", len(kind.switches()) > 0, a.canAlertIndicator(kind)} {
+					if more {
+						buttons++
+					}
+				}
+				name.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+					if !hovered.Get() {
+						return mygostyle.Attr{}
+					}
+					return mygostyle.MaxWidth(max(owner.chartEl.Size().Get().Width-26-38*buttons, 60))
+				}))
+			}
 		}
 		var s *series
 		if !ind.Hidden && kind.broken == "" && kind.key != "vpvr" {
@@ -357,15 +371,22 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			}
 		}
 		// Why the script stopped on the chart's data and inputs as they are
-		// now, or "": a tick or an input can stop it or start it again.
-		stopped := ui.NewMemo(func() (why string) {
+		// now, or has too few bars to go on: a tick, an input or older bars
+		// can stop it or start it again.
+		type trouble struct {
+			why     string
+			stopped bool
+		}
+		wrong := ui.NewMemo(func() (w trouble) {
 			if kind.script == nil || ind.Hidden || kind.broken != "" {
 				return
 			}
 			owner.dataRevision.Get()
 			a.on(owner, func() {
 				if s := a.seriesFor(ind); s.vm != nil && s.vm.Err != nil {
-					why = lang.F("运行出错：%s", s.vm.Err.Error())
+					w = trouble{lang.F("运行出错：%s", s.vm.Err.Error()), true}
+				} else {
+					w.why = a.scriptFillNote(ind)
 				}
 			})
 			return
@@ -375,8 +396,12 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			fixedText(span(shorten(kind.broken, 48), 12, k.down, 0)).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical()))
 		case kind.script != nil && !ind.Hidden:
 			ui.Dynamic(func() {
-				if why := stopped.Get(); why != "" {
-					fixedText(span(shorten(why, 48), 12, k.down, 0)).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical())).Tooltip(why)
+				if w := wrong.Get(); w.why != "" {
+					ink := t.TextMuted
+					if w.stopped {
+						ink = k.down
+					}
+					fixedText(span(shorten(w.why, 48), 12, ink, 0)).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical())).Tooltip(w.why)
 				}
 			})
 		case kind.live != nil && !ind.Hidden:
@@ -394,13 +419,12 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			})
 		})
 		ui.Show(hovered, func() {
-			button(fmt.Sprintf("ind-gear-%d", id), "指标设置", gearIcon).OnClick(func() {
-				if kind.broken != "" {
-					a.openEditor(kind.key, "")
-				} else {
-					a.openIndicator(id)
-				}
-			})
+			if kind.broken == "" {
+				button(fmt.Sprintf("ind-gear-%d", id), "指标设置", gearIcon).OnClick(func() { a.openIndicator(id) })
+			}
+			if kind.custom != "" {
+				button(fmt.Sprintf("ind-edit-%d", id), "编辑代码", editIcon).OnClick(func() { a.openEditor(kind.key, "") })
+			}
 			if len(kind.switches()) > 0 {
 				label := "开关：在图例下展开"
 				if ind.Toggles {
@@ -495,7 +519,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			}
 			return spans
 		}
-		ui.Show(func() bool { return stopped.Get() == "" }, func() {
+		ui.Show(func() bool { return !wrong.Get().stopped }, func() {
 			a.on(owner, func() { a.legendReadout(read).Style(mygostyle.Margin(0, 4)) })
 		})
 	})
@@ -2057,7 +2081,7 @@ func newScript() string {
 	if !lang.Chinese() {
 		return newScriptEn
 	}
-	return newScriptZh
+	return lang.Hant(newScriptZh)
 }
 
 const newScriptEn = `//@version=6

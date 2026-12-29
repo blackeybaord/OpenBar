@@ -161,7 +161,7 @@ func TestSet(t *testing.T) {
 	for _, c := range []struct {
 		tag  string
 		want string
-	}{{"zh-Hans", "zh"}, {"zh-Hant", "zh"}, {"en", "en"}, {"", "zh"}, {"es", "es"}, {"es-MX", "es"}, {"ar", "ar"}, {"ar-SA", "ar"}, {"de", "en"}} {
+	}{{"zh-Hans", "zh"}, {"zh-CN", "zh"}, {"zh-Hans-HK", "zh"}, {"zh-Hant", "zh-Hant"}, {"zh-Hant-TW", "zh-Hant"}, {"zh-TW", "zh-Hant"}, {"zh-HK", "zh-Hant"}, {"en", "en"}, {"", "zh"}, {"es", "es"}, {"es-MX", "es"}, {"ar", "ar"}, {"ar-SA", "ar"}, {"de", "en"}} {
 		Set(c.tag)
 		if Shown() != c.want {
 			t.Errorf("Set(%q) shows %s, want %s", c.tag, Shown(), c.want)
@@ -177,5 +177,34 @@ func TestSet(t *testing.T) {
 	Set("en")
 	if T("取消") != "Cancel" || T("比特币之外的名字") != "比特币之外的名字" {
 		t.Errorf("T in English: %q, %q", T("取消"), T("比特币之外的名字"))
+	}
+}
+
+// Traditional Chinese has every text English has, of the same arguments, in
+// traditional characters. tools/hant.go writes them.
+func TestTraditional(t *testing.T) {
+	Set("zh-Hant")
+	defer Set("")
+	verbs := regexp.MustCompile(`%[-+# 0]*[0-9.*]*[a-zA-Z%]`)
+	missing := 0
+	for s := range en {
+		if !hasHan(s) {
+			continue
+		}
+		w, ok := hant[s]
+		plain, _, _ := strings.Cut(s, "|")
+		if !ok {
+			missing++
+		} else if !slices.Equal(verbs.FindAllString(plain, -1), verbs.FindAllString(w, -1)) {
+			t.Errorf("%q: %q has other arguments", s, w)
+		}
+	}
+	if missing > 0 {
+		t.Errorf("%d texts have no traditional Chinese: run go run tools/hant.go at the root", missing)
+	}
+	for s, want := range map[string]string{"设置": "設定", "止盈止损": "停利停損", "警报": "警示", "画线设置": "畫線設定", "闪存": "閃存", "坐标|画线": "座標"} {
+		if got := T(s); got != want {
+			t.Errorf("%q is %q, want %q", s, got, want)
+		}
 	}
 }

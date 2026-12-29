@@ -28,7 +28,9 @@ func main() {
 	hideAppFiles()
 	file := settingsPath()
 	if file != "" {
-		vault = secret.System(filepath.Dir(file))
+		if vault = secret.System(filepath.Dir(file)); onDevice {
+			vault = secret.Memoize(deviceSecrets{})
+		}
 	}
 	// MyGo's updater asks GitHub with http.DefaultClient: the proxy for it too.
 	http.DefaultTransport.(*http.Transport).Proxy = market.Proxy
@@ -50,10 +52,22 @@ func main() {
 	a.notifyDesktop = func(title, body string) {
 		mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body}).Show()
 	}
-	a.alertSound = newAlertSound()
+	a.alertSound, a.sendMail = newAlertSound(), sendMail
 	a.haptic = mygo.Haptics.Medium
 	a.openOS = openWindow
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
+	if onDevice { // the system ends the app in the background without shutdown
+		mygo.App.OnDidResignActive(func() { saveSettings(a.file, a.current()) })
+	}
+	a.openBrowser = mygo.Shell.OpenExternal
+	a.toFront = func() {
+		if win != nil {
+			win.Show()
+			win.Focus()
+		}
+	}
+	a.syncer.client, a.syncer.hasGoogle = googleClientHere()
+	mygo.App.OnOpenURL(func(raw string) { mygo.App.WhenReady(func() { a.googleBack(raw) }) })
 	a.copyText = mygo.Clipboard.WriteText
 	a.copyImage = mygo.Clipboard.WriteImage
 	// save writes data where the user chooses, and says where: "" when canceled.
