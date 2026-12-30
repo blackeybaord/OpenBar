@@ -374,15 +374,10 @@ func (f *cachedBarFeed) InitialKlines(ctx context.Context, symbol, interval stri
 		snapshot, ok := f.read(key)
 		var bars []market.Bar
 		if ok {
-			if limit == firstPageBars {
-				bars = cachedLatest(snapshot, fullPageBars)
-			}
-			if bars == nil {
-				bars = cachedLatest(snapshot, limit)
-			}
+			bars = cachedTail(snapshot, max(limit, fullPageBars))
 		}
 		lock.Unlock()
-		if len(bars) > 0 && ctx.Err() == nil {
+		if len(bars) >= limit && ctx.Err() == nil {
 			preview(bars)
 		}
 	}
@@ -435,7 +430,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 		if err != nil {
 			return got, err
 		}
-		f.save(file, key, got, end, limit)
+		f.save(file, key, got, end)
 		return got, nil
 	}
 	if ok {
@@ -452,7 +447,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 					return cached, nil
 				}
 				if len(got) == limit && validCacheBars(got) && got[0].T <= cached[len(cached)-1].T && got[len(got)-1].T >= cached[len(cached)-1].T {
-					f.save(file, key, got, 0, limit)
+					f.save(file, key, got, 0)
 					merged := mergeKlines(snapshot.Bars, got)
 					return slices.Clone(merged[len(merged)-min(limit, len(merged)):]), nil
 				}
@@ -472,7 +467,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 			}
 			last := cached[len(cached)-1].T
 			if len(probe) == 3 && (probe[1].T == last || probe[2].T == last) && validCacheBars(probe) && !revisedKlines(snapshot.Bars, probe) {
-				f.save(file, key, probe, 0, 3)
+				f.save(file, key, probe, 0)
 				merged := mergeKlines(snapshot.Bars, probe)
 				return slices.Clone(merged[len(merged)-min(limit, len(merged)):]), nil
 			}
@@ -482,7 +477,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 	if err != nil {
 		return got, err
 	}
-	f.save(file, key, got, 0, limit)
+	f.save(file, key, got, 0)
 	return got, nil
 }
 
@@ -509,7 +504,24 @@ func cachedLatest(snapshot klineSnapshot, limit int) []market.Bar {
 	return slices.Clone(snapshot.Bars[start:])
 }
 
-func (f *cachedBarFeed) save(file string, key klineCacheKey, got []market.Bar, end int64, limit int) {
+// cachedTail is the newest bars, up to limit, as far back as they are covered
+// without a gap.
+func cachedTail(snapshot klineSnapshot, limit int) []market.Bar {
+	n := len(snapshot.Bars)
+	if n == 0 {
+		return nil
+	}
+	last := snapshot.Bars[n-1].T
+	for _, span := range snapshot.Coverage {
+		if span.From <= last && last <= span.To {
+			start := sort.Search(n, func(i int) bool { return snapshot.Bars[i].T >= span.From })
+			return slices.Clone(snapshot.Bars[max(start, n-limit):])
+		}
+	}
+	return nil
+}
+
+func (f *cachedBarFeed) save(file string, key klineCacheKey, got []market.Bar, end int64) {
 	if len(got) == 0 || !validCacheBars(got) {
 		return
 	}
@@ -528,20 +540,21 @@ func (f *cachedBarFeed) save(file string, key klineCacheKey, got []market.Bar, e
 		c.disk.Unlock()
 		return
 	}
+	now := c.nowLocked().UnixMilli()
 	c.disk.Unlock()
 	snapshot, ok := c.readLocked(file, key, false)
 	if !ok || revisedKlines(snapshot.Bars, got) || repeatedKlines(key, mergeKlines(snapshot.Bars, got)) {
 		snapshot = klineSnapshot{Version: klineCacheVersion, Key: key}
 	}
 	snapshot.Bars = mergeKlines(snapshot.Bars, got)
-	if len(got) == limit {
-		to := end
-		if end == 0 {
-			to = got[len(got)-1].T
-		}
-		if got[0].T <= to {
-			snapshot.Coverage = mergeKlineCoverage(snapshot.Coverage, klineCoverage{From: got[0].T, To: to})
-		}
+	// A page short of its limit has every bar from its first up to end as
+	// well, but for those still to come.
+	to := min(end, now)
+	if end == 0 {
+		to = got[len(got)-1].T
+	}
+	if got[0].T <= to {
+		snapshot.Coverage = mergeKlineCoverage(snapshot.Coverage, klineCoverage{From: got[0].T, To: to})
 	}
 	snapshot, data, err := boundedKlineSnapshot(snapshot, c.maxBytes())
 	if err != nil {

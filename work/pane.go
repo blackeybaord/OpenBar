@@ -222,7 +222,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 		s.barsTag = tag
 	}
 	env, key := a.pineEnv()
-	s.update(k, ind.Params, ind.Source, bars, a.gen, env, key, a)
+	s.update(k, k.inputs(ind.Params, ind.Times), ind.Source, bars, a.gen, env, key, a)
 	if k.script != nil && !k.script.IsStrategy && s.vm != nil {
 		if err, ok := s.vm.Err.(*pine.RunError); ok && err.ArrayIndexOutOfBounds && err.Bar == len(bars)-1 {
 			a.recoverPineHistory()
