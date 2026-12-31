@@ -109,6 +109,19 @@ func (k palette) withInk(st *style, bg mygostyle.Color) palette {
 	return k
 }
 
+// barLines are the colors of the bars chart's rising and falling bars: the
+// candles' bodies', whatever st.Ink says of labels and text. One lost on the
+// background takes its border's or, where both borders are one color, grey,
+// so that rising and falling still differ.
+func (k palette) barLines(st *style) (up, down mygostyle.Color) {
+	edgeUp, edgeDown := st.BorderUp.or(k.bodyUp), st.BorderDown.or(k.bodyDown)
+	if edgeUp == edgeDown {
+		edgeUp, edgeDown = k.muted, k.muted
+	}
+	bg := st.Background.or(k.bg)
+	return readable(k.bodyUp, edgeUp, bg, k.text), readable(k.bodyDown, edgeDown, bg, k.text)
+}
+
 func readable(c, border, bg, text mygostyle.Color) mygostyle.Color {
 	near := func(c mygostyle.Color) bool { d := luma(c) - luma(bg); return d < 0.12 && d > -0.12 }
 	switch {
@@ -883,8 +896,8 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		// last price, taller with the time left until its bar closes by Binance's
 		// clock, and the highest and lowest prices in sight.
 		var taken [][2]float32
-		showValue := st.LastPrice == "" || st.LastPrice == "value"
-		showLine := st.LastPrice == "" || st.LastPrice == "line"
+		showValue := !a.barsHidden && (st.LastPrice == "" || st.LastPrice == "value")
+		showLine := !a.barsHidden && (st.LastPrice == "" || st.LastPrice == "line")
 		ly := min(max(mid(y(last.C)), plot.Y+10), plot.Y+plot.H-24)
 		now := p.Now().UnixMilli() + a.clock
 		iv, _ := intervalOf(a.interval)
@@ -926,7 +939,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			}
 		}
 		var extremes []float64
-		if st.HighLow {
+		if st.HighLow && !a.barsHidden {
 			for _, e := range []float64{bars[hiI].H, bars[loI].L} {
 				if yy := mid(y(e)); yy >= plot.Y && yy <= plot.Y+plot.H {
 					extremes = append(extremes, e)
@@ -1045,7 +1058,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			overlays := canvas{p: p, r: plot, x: xAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true,
 				hx: r.X + hx, hy: r.Y + hy, over: over}
 			a.drawOverlays(overlays, true)
-			if !a.drawIntraday(p, plot, bars, v, from, to, y, k) {
+			if !a.barsHidden && !a.drawIntraday(p, plot, bars, v, from, to, y, k) {
 				a.drawBars(p, plot, k, bars, v, from, to, y, basePrice, bw, px, mid, snap)
 			}
 			a.drawOverlays(overlays, false)
@@ -1067,7 +1080,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			for _, v := range alerts {
 				dash(p, plot.X, mid(y(v)), plot.X+plot.W, mid(y(v)), px, k.amber, "")
 			}
-			if st.HighLowMarks {
+			if st.HighLowMarks && !a.barsHidden {
 				for _, m := range []struct {
 					i     int
 					price float64
@@ -1093,7 +1106,9 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		for _, v := range alerts {
 			alertTag(p, plot.X+plot.W, mid(y(v)), span(priceText(v), axisSize+0.5, alertInk, 0), k)
 		}
-		a.drawExtended(p, plot, axisX, y, mid, px, size, priceText)
+		if !a.barsHidden {
+			a.drawExtended(p, plot, axisX, y, mid, px, size, priceText)
+		}
 		if showValue {
 			p.Fill(ui.Rect{X: plot.X + plot.W, Y: ly - 10, W: axisW, H: lh}, lastCol, 2)
 			label(p, axisX, ly, span(priceText(last.C), axisSize+0.5, onColor(lastCol), 600), alignStart)
@@ -1128,6 +1143,7 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	if plot.H > 0 && a.ruler.state != rulerOff {
 		p.Clip(plot, 0, func() { a.drawMeasure(p, plot, m, k) })
 	}
+	a.drawTimeAnchors(p, r, m, k)
 	bottom := r.Y + r.H - timeH
 	axisX := plot.X + plot.W + 8
 	size, px := float32(st.TextSize), 1/p.Scale()
@@ -1179,6 +1195,7 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		label(p, bx+8, bottom+timeH/2, ts, alignStart)
 	}
 
+	a.drawLoop(p, plot, bottom, v, k, size)
 	a.drawPicking(p, plot, bottom, v, k, size, hx, hy, over)
 
 	// The crosshair on another chart of the layout: down this one at its
@@ -1383,6 +1400,7 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 			}
 		}
 	case "bars":
+		up, down := k.barLines(st)
 		tick := max(px, float32(math.Floor(float64(v.spacing*0.36/px)))*px)
 		for i := from; i <= to; {
 			xc := mid(plot.X + v.x(i, plot.W, n))
@@ -1393,7 +1411,10 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 					b.H, b.L, b.C = max(b.H, bars[j].H), min(b.L, bars[j].L), bars[j].C
 				}
 			}
-			c := a.barInkColor(bars, j, k)
+			c := down
+			if a.barRising(bars, j) {
+				c = up
+			}
 			if barCol != nil {
 				if bc, ok := barCol(j); ok {
 					c = bc

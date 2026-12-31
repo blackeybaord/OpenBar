@@ -463,7 +463,7 @@ func (a *application) performDrawingOperation(operation string, req apiDrawingOp
 			a.setActive(settingsChart)
 			a.openDrawing(req.ID)
 		} else {
-			a.sel = req.ID
+			a.selectDrawings(req.ID)
 		}
 	case "reorder":
 		a.restack(req.ID, move)

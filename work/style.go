@@ -32,7 +32,7 @@ type style struct {
 	Zone                                   string // IANA, "" this machine's
 	ClickIntraday                          bool   // a click on a day's candle opens its minutes, as the right-click menu does
 	// DoubleClick is what a double click on the chart does: "" maximizes its
-	// pane, or restores it; "reset" is what it did before 0.20.7, opening a
+	// pane, or the chart in a layout of several, or restores it; "reset" is what it did before 0.20.7, opening a
 	// day's minutes on a chart of days and resetting the view elsewhere.
 	DoubleClick string `json:",omitempty"`
 

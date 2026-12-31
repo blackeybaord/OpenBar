@@ -50,12 +50,12 @@ type toolGroup struct {
 
 func (a *application) toolGroups() []toolGroup {
 	return []toolGroup{
-		{"line", "更多线条工具", "趋势线、射线、水平线、垂直线和十字线", []string{"trend", "ray", "hline", "hray", "vline", "cross"}, &a.set.LineTool, &a.lineMenu},
+		{"line", "更多线条工具", "趋势线、射线、水平线、垂直线、十字线和分叉线", []string{"trend", "ray", "hline", "hray", "vline", "cross", "pitchfork"}, &a.set.LineTool, &a.lineMenu},
 		{"proj", "更多预测和测量工具", "盈亏比、价格和日期区间、锚定 VWAP 和固定范围成交量分布", []string{"long", "short", "range", "date_range", "date_price_range", "avwap", "vprange"}, &a.set.ProjTool, &a.projMenu},
 		{"brush", "更多画笔工具", "画笔和路径", []string{"brush", "path"}, &a.set.BrushTool, &a.brushMenu},
 		{"shape", "更多形状工具", "矩形、旋转矩形、圆形、椭圆、三角形、曲线和双曲线", []string{"rect", "rotrect", "circle", "ellipse", "triangle", "curve", "double_curve"}, &a.set.ShapeTool, &a.shapeMenu},
 		{"fib", "更多斐波那契工具", "斐波那契回撤、趋势扩展、通道、时间周期、趋势时间和江恩箱", []string{"fib", "fib_ext", "fib_channel", "fib_time", "fib_time_ext", "gann_box"}, &a.set.FibTool, &a.fibMenu},
-		{"text", "更多文字工具", "文字、标注和箭头", []string{"text", "callout", "arrow_up", "arrow_down"}, &a.set.TextTool, &a.textMenu},
+		{"text", "更多文字工具", "文字、标注、价格标签和箭头", []string{"text", "callout", "price_label", "arrow_up", "arrow_down"}, &a.set.TextTool, &a.textMenu},
 	}
 }
 
@@ -134,7 +134,7 @@ func (a *application) newID() int64 {
 // pickTool takes up a tool, or puts it down when it is the one in hand.
 func (a *application) pickTool(kind string) {
 	defer a.publishUI()
-	a.creating, a.sel = nil, 0
+	a.creating, a.sel, a.indSel = nil, 0, 0
 	if a.tool == kind {
 		kind = ""
 	}
@@ -216,7 +216,7 @@ func (a *application) step(from, to *[][]drawing) {
 func (a *application) add(d drawing) {
 	a.remember("")
 	a.setDrawings(append(a.set.Drawings[a.symbol], d))
-	a.sel = d.ID
+	a.selectDrawings(d.ID)
 	a.save()
 }
 
@@ -241,12 +241,25 @@ func (a *application) toggleLock(id int64) {
 	}
 }
 
+// deleteSelected deletes the drawing selected, or those of the group that are
+// not locked.
 func (a *application) deleteSelected() {
-	if a.selected() == nil {
+	ids := []int64{a.sel}
+	if ds := a.grouped(); ds != nil {
+		ids = nil
+		for _, d := range ds {
+			if !d.Locked {
+				ids = append(ids, d.ID)
+			}
+		}
+	} else if a.selected() == nil {
+		return
+	}
+	if len(ids) == 0 {
 		return
 	}
 	a.remember("")
-	a.setDrawings(slices.DeleteFunc(a.set.Drawings[a.symbol], func(d drawing) bool { return d.ID == a.sel }))
+	a.setDrawings(slices.DeleteFunc(a.set.Drawings[a.symbol], func(d drawing) bool { return slices.Contains(ids, d.ID) }))
 	a.sel = 0
 	a.save()
 }
@@ -341,6 +354,9 @@ func (a *application) pasteClip() {
 // zooms: with a tool in hand a press places the next point (a drag places
 // two), and with the cursor a press on a drawing selects it and drags it, or
 // one of its points; a locked one stays put and the press pans the chart.
+// With Alt or Cmd (Ctrl) held a click takes the drawing in or out of those
+// selected, and a drag from an empty place selects what its box holds; one
+// dragged of several takes the rest along.
 // A drawing goes in the pane its first press is in and stays there. inPlot
 // is whether the pointer is over the panes, off their axes. It reports
 // whether it took the event.
@@ -424,19 +440,35 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 			}
 			return false
 		}
+		multi := ev.Mods&(ui.Alt|ui.Cmd) != 0
 		if d == nil {
 			a.sel = 0
-			return false
+			if multi {
+				a.indSel = 0
+				a.drag, a.dragPane, a.pressX, a.pressY, a.dragX, a.dragY = dragBox, m.pane, ev.X, ev.Y, ev.X, ev.Y
+			}
+			return multi
 		}
-		a.sel = d.ID
+		a.indSel, a.onClick = 0, nil
+		if multi {
+			a.onClick = a.toggled(d.ID)
+			if a.drawingLocked(d) {
+				a.selectDrawings(a.onClick...)
+				return true
+			}
+		}
+		a.selectPressed(d.ID)
 		// Its settings, as TradingView opens them; not for the press that
 		// comes on the click that just drew it, to drag it.
-		if ev.Clicks >= 2 && !justDrawn {
+		if ev.Clicks >= 2 && !justDrawn && !multi {
 			a.openDrawing(d.ID)
 			return true
 		}
 		if a.drawingLocked(d) {
 			return false
+		}
+		if a.grouped() != nil { // they move whole
+			h = -1
 		}
 		a.drag, a.handle, a.pressX, a.pressY = dragDrawing, h, ev.X, ev.Y
 		a.orig, a.dragBefore = slices.Clone(d.Pts), cloneDrawings(a.set.Drawings[a.symbol])
@@ -460,12 +492,20 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 			for i := a.stage; i < len(a.creating.Pts); i++ {
 				a.creating.Pts[i] = pt
 			}
+		case a.drag == dragBox:
+			if ev.Button != 0 { // let go somewhere we did not hear of
+				a.endBox(m)
+				return true
+			}
+			a.dragX, a.dragY = min(max(ev.X, 0), m.w), min(max(ev.Y, 0), m.h)
 		case a.drag == dragDrawing:
 			if ev.Button != 0 { // let go somewhere we did not hear of
 				a.endDrag()
 				return true
 			}
-			a.dragTo(m, ev.X, ev.Y, mg, shift)
+			if !a.clicking(ev.X, ev.Y) {
+				a.dragTo(m, ev.X, ev.Y, mg, shift)
+			}
 		default:
 			return false
 		}
@@ -481,8 +521,14 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 			if a.dragged { // drawn by dragging: letting go places the point
 				a.place(m, aim(), ev.X, ev.Y)
 			}
+		case a.drag == dragBox:
+			a.endBox(m)
 		case a.drag == dragDrawing:
 			a.endDrag()
+			if a.onClick != nil {
+				a.selectDrawings(a.onClick...)
+				a.onClick = nil
+			}
 		default:
 			return false
 		}
@@ -548,8 +594,8 @@ func (a *application) endPath() {
 
 // dragTo moves the selected drawing's point being dragged to x, y, or the
 // whole drawing by whole bars along and as far up or down as the pointer
-// went. With shift, an end of a line stays across, down or at 45° from the
-// other.
+// went; a level across the chart snaps to the bar under the pointer. With
+// shift, an end of a line stays across, down or at 45° from the other.
 func (a *application) dragTo(m mapper, x, y float32, mg magnet, shift bool) {
 	d := a.selected()
 	if d == nil || a.drawingLocked(d) {
@@ -572,7 +618,14 @@ func (a *application) dragTo(m mapper, x, y float32, mg magnet, shift bool) {
 		return
 	}
 	bars := int(math.Round(float64((x - a.pressX) / m.v.spacing)))
+	if ds := a.grouped(); ds != nil {
+		a.moveGroup(ds, bars, y-a.pressY)
+		return
+	}
 	copy(d.Pts, m.move(a.orig, bars, y-a.pressY))
+	if d.Kind == "hline" || d.Kind == "hray" || d.Kind == "cross" { // held anywhere along it, its price is what moves
+		d.Pts[0].P = m.snap(x, m.y(d.Pts[0].P), mg).P
+	}
 	if d.Kind == "avwap" {
 		clampAVWAPAnchor(d, m.bars)
 	}
@@ -581,7 +634,8 @@ func (a *application) dragTo(m mapper, x, y float32, mg magnet, shift bool) {
 // endDrag ends a drag of a drawing: one step to undo, when it moved.
 func (a *application) endDrag() {
 	a.drag = dragNone
-	if d := a.selected(); d != nil && !slices.Equal(d.Pts, a.orig) {
+	moved := func(d *drawing) bool { return !slices.Equal(d.Pts, a.dragStarted(d.ID).Pts) }
+	if d := a.selected(); d != nil && !slices.Equal(d.Pts, a.orig) || slices.ContainsFunc(a.grouped(), moved) {
 		a.pushUndo(a.dragBefore)
 		a.lastEdit = ""
 	}
@@ -631,17 +685,17 @@ func (a *application) toolsToggle(t *ui.Theme, k palette) ui.Element {
 // toolsColumn is the column of drawing tools on the left of the chart.
 func (a *application) toolsColumn(t *ui.Theme, k palette) {
 	type railState struct {
-		tool, favorites                                   string
-		last                                              [6]string
-		creating, magnet, stay, hidden, locked, fav, tree bool
-		strong, snapInd                                   bool
+		tool, favorites                              string
+		last                                         [6]string
+		creating, magnet, stay, hidden, locked, tree bool
+		strong, snapInd                              bool
 	}
 	state := modelValue(a, func() railState {
 		return railState{
 			tool: a.tool, favorites: strings.Join(a.set.FavTools, "|"),
 			last:     [6]string{a.set.LineTool, a.set.ProjTool, a.set.BrushTool, a.set.FibTool, a.set.TextTool, a.set.ShapeTool},
 			creating: a.activeCell().creating != nil, magnet: a.set.Magnet, stay: a.set.StayDrawing,
-			hidden: a.set.HideDrawings, locked: a.set.LockDrawings, fav: a.set.FavBar, tree: a.treeOpen,
+			hidden: a.set.HideDrawings, locked: a.set.LockDrawings, tree: a.treeOpen,
 			strong: a.set.StrongMagnet, snapInd: a.set.SnapIndicators,
 		}
 	})
@@ -649,7 +703,25 @@ func (a *application) toolsColumn(t *ui.Theme, k palette) {
 		ui.ScrollView().Key("tools").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.DynamicOn(state.Get, func(railState) { a.toolControls(t, k) })
 		})
+		ui.Row().Style(s.Width(s.Fill), s.Padding(4, 0), s.Justify(s.Center)).Children(func() {
+			ui.DynamicOn(modelValue(a, func() bool { return a.set.FavBar }).Get, func(bool) { a.favBarButton(t, k) })
+		})
 		a.toolsToggle(t, k).Style(s.Width(s.Fill))
+	})
+}
+
+// favBarButton shows the bar of favorites or hides it. It stays at the
+// column's foot, out of the tools that scroll in a low window.
+func (a *application) favBarButton(t *ui.Theme, k palette) {
+	favTip := "常用工具栏：显示（工具上点 ☆ 加入）"
+	if a.set.FavBar {
+		favTip = "常用工具栏：隐藏"
+	}
+	fb := toolButton(t, k, "tool-favbar", "常用工具栏", starIcon, a.set.FavBar).Tooltip(lang.T(favTip) + "\n" + lang.T("右键可固定到顶栏"))
+	fb.ContextMenu(a.menu(a.favPlaceMenu))
+	fb.OnClick(func() {
+		a.set.FavBar = !a.set.FavBar
+		a.save()
 	})
 }
 
@@ -678,16 +750,6 @@ func (a *application) toolControls(t *ui.Theme, k palette) {
 		ruler, _ := starToolOf("measure")
 		a.toolWithStar(t, k, ruler).Tooltip(lang.T("测量（光标下按住 Shift 拖动也行）"))
 		toolSeparator(k)
-		favTip := "常用工具栏：显示（工具上点 ☆ 加入）"
-		if a.set.FavBar {
-			favTip = "常用工具栏：隐藏"
-		}
-		fb := toolButton(t, k, "tool-favbar", "常用工具栏", starIcon, a.set.FavBar).Tooltip(lang.T(favTip) + "\n" + lang.T("右键可固定到顶栏"))
-		fb.ContextMenu(a.menu(a.favPlaceMenu))
-		fb.OnClick(func() {
-			a.set.FavBar = !a.set.FavBar
-			a.save()
-		})
 		a.magnetButton(t, k)
 		stayTip := "保持绘图模式：关（画完一条回到光标，画笔除外）"
 		if a.set.StayDrawing {
@@ -926,32 +988,45 @@ func (a *application) drawingBar(t *ui.Theme, k palette) {
 		a.barFor, a.lastEdit = d.ID, ""
 	}
 	cl := a.cell
-	selection := modelValue(a, func() (current *drawing) {
-		a.on(cl, func() { current = a.selected() })
+	type shown struct {
+		d     *drawing
+		group string
+	}
+	selection := modelValue(a, func() (now shown) {
+		a.on(cl, func() { now = shown{a.selected(), a.groupKey()} })
 		return
 	})
 	// Undo and dialog cancellation can replace the drawing under the same ID.
 	// Bind controls to the drawing currently owned by this cell.
 	ui.Box().Key("drawing-bar-area").Style(s.Position(s.Absolute), s.Top(58), s.Left(0), s.Right(0), s.Bottom(0)).PassThrough(true).Children(func() {
 		a.floatingBar(t, k, "drawing", &a.set.DrawBarX, &a.set.DrawBarY, lang.T("按住拖动工具栏"), func(grip func()) {
-			ui.DynamicOn(selection.Get, func(current *drawing) {
-				if current != nil {
-					tool, _ := toolOf(current.Kind)
-					a.on(cl, func() { a.drawingBarItems(t, k, current, tool, grip) })
-				}
+			ui.DynamicOn(selection.Get, func(now shown) {
+				a.on(cl, func() {
+					if ds := a.grouped(); ds != nil {
+						a.groupBarItems(t, k, ds, grip)
+					} else if now.d != nil {
+						tool, _ := toolOf(now.d.Kind)
+						a.drawingBarItems(t, k, now.d, tool, grip)
+					}
+				})
 			})
 		})
 	})
 }
 
+// drawingBarRow is the bar itself, items in it.
+func (a *application) drawingBarRow(k palette, items func()) {
+	chart := a.cell.chartEl
+	ui.Row().Key("drawing-bar").Style(s.MinHeight(38), s.MaxWidth(func() float32 { return max(0, chart.Size().Get().Width-axisW) }), s.Wrap(true), s.Padding(3, 6), s.Gap(4), s.Align(s.Center), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)})).Children(items)
+}
+
 func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool drawTool, grip func()) {
 	id := strconv.FormatInt(d.ID, 10)
-	chart := a.cell.chartEl
-	ui.Row().Key("drawing-bar").Style(s.MinHeight(38), s.MaxWidth(func() float32 { return max(0, chart.Size().Get().Width-axisW) }), s.Wrap(true), s.Padding(3, 6), s.Gap(4), s.Align(s.Center), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)})).Children(func() {
+	a.drawingBarRow(k, func() {
 		grip()
 		ui.Text(lang.T(tool.label)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(s.Pad(0, 6, 0, 4).Logical()), s.SingleLine(true))
-		if price, _ := rangeAxes(d.Kind); !price && !isPosition(d.Kind) { // those take the up and down colors
-			a.drawingColorControl(t, k, "画线颜色", drawColor(d, k), func(h hexColor) {
+		if hasColor(d) {
+			a.drawingColorControl(t, k, "画线颜色", drawColor(d, k), false, func(h hexColor) {
 				a.remember("color:" + id)
 				d.Color = h
 				a.saveDrawingStyle(d)
@@ -975,6 +1050,12 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 				d.Size, _ = strconv.ParseFloat(v, 64)
 				a.saveDrawingStyle(d)
 			}).Style(s.Width(76), s.MinWidth(76)).Tooltip(lang.T(tip)) // Select keeps 140 at least otherwise
+		case "price_label":
+			a.dropdown("文字大小", drawTextSizes, strconv.Itoa(int(textSize(d))), func(v string) {
+				a.remember("")
+				d.Size, _ = strconv.ParseFloat(v, 64)
+				a.saveDrawingStyle(d)
+			}).Style(s.Width(76), s.MinWidth(76)).Tooltip(lang.T("文字大小"))
 		case "range", "date_range", "date_price_range":
 		case "long", "short":
 			// Readers outlive the bar until it rebuilds: deleting the drawing
@@ -1005,7 +1086,11 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 				}).Key("position-"+f.key).Style(s.Width(150), s.NoShrink(true)).ReadOnly(a.drawingLocked(d)).Label(lang.T(f.name)).Tooltip(lang.T(f.tip))
 			}
 		default:
-			a.drawingWidth(t, k, d)
+			a.drawingWidth(t, k, func() float64 { return float64(lineWidth(d)) }, func(w float64) {
+				a.remember("")
+				d.Width = w
+				a.saveDrawingStyle(d)
+			})
 			a.dropdown("画线线型", lineStyles, strconv.Itoa(d.Style), func(v string) {
 				a.remember("")
 				d.Style, _ = strconv.Atoi(v)
@@ -1047,6 +1132,14 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 		if id := d.ID; alertable(d) {
 			barButton(t, k, "drawing-alert", "添加警报", "价格穿过这条线时提醒", alarmIcon, false).OnClick(func() { a.openLineAlert(id) })
 		}
+		b := barButton(t, k, "drawing-templates", "画线模板", "画线模板", templateIcon, false)
+		a.drawingTemplates(t, k, b, d, func(style drawing) {
+			a.remember("")
+			*d = style
+			// Rebind the toolbar's controls to the newly applied style.
+			a.setDrawings(slices.Clone(a.set.Drawings[a.symbol]))
+			a.saveDrawingStyle(d)
+		})
 		barButton(t, k, "drawing-settings", "画线设置", "设置（双击画线也能打开）", gearIcon, false).OnClick(func() {
 			id := d.ID
 			a.openDrawing(id)
@@ -1068,20 +1161,24 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 	})
 }
 
-func (a *application) drawingWidth(t *ui.Theme, k palette, d *drawing) {
-	width := modelValue(a, func() float64 { return float64(lineWidth(d)) })
+// drawingWidth chooses a line's width, read 0 where several drawings differ.
+func (a *application) drawingWidth(t *ui.Theme, k palette, read func() float64, set func(float64)) {
+	width := modelValue(a, read)
 	choice := ui.SelectBase(width)
 	choice.Trigger.Key("drawing-width").Label(lang.T("线宽")).Tooltip(lang.T("线宽")).
 		Style(s.Width(72), s.Height(28), s.NoShrink(true), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(k.hover))).
 		OnChange(func() {
-			if w := width.Peek(); w != d.Width {
-				a.remember("")
-				d.Width = w
-				a.saveDrawingStyle(d)
+			if w := width.Peek(); w != read() {
+				set(w)
 			}
 		}).Children(func() {
 		ui.Box().Style(s.Width(20), s.Height(func() float32 { return float32(width.Get()) }), s.Radius(2), s.Background(t.Text))
-		ui.Text(func() string { return strconv.FormatFloat(width.Get(), 'f', -1, 64) + "px" }).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.SingleLine(true))
+		ui.Text(func() string {
+			if width.Get() == 0 {
+				return "–"
+			}
+			return strconv.FormatFloat(width.Get(), 'f', -1, 64) + "px"
+		}).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.SingleLine(true))
 	})
 	choice.Popup(func(panel ui.Element) {
 		panel.Style(s.Width(104), s.Padding(4, 0), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Color: s.RGBA(0, 0, 0, 0.25)}))
@@ -1103,14 +1200,14 @@ func (a *application) putDown() {
 	if d := a.creating; d != nil && d.Kind == "path" { // kept as far as it was placed
 		a.endPath()
 	}
-	a.creating, a.tool, a.sel = nil, "", 0
-	if a.drag == dragCreate || a.drag == dragDrawing {
+	a.creating, a.tool, a.sel, a.indSel = nil, "", 0, 0
+	if a.drag == dragCreate || a.drag == dragDrawing || a.drag == dragBox {
 		a.drag = dragNone
 	}
 }
 
 // drawingShortcuts: Escape puts the tool down (putDown); Enter ends a path;
-// Delete and Backspace delete the selected drawing; Cmd+Z, Cmd+Y, Cmd+C
+// Delete and Backspace delete the selected drawings; Cmd+Z, Cmd+Y, Cmd+C
 // and Cmd+V (Ctrl on Windows) undo, redo, copy and paste drawings. A text
 // input with the focus takes all of those keys first, so typing edits text.
 func (a *application) drawingShortcuts() {
@@ -1118,7 +1215,7 @@ func (a *application) drawingShortcuts() {
 	if a.modalOpen() || a.typing() {
 		return
 	}
-	if (a.creating != nil || a.tool != "" || a.sel != 0 || a.ruler.state != rulerOff || a.stratPick != nil) && !a.replay.picking {
+	if (a.creating != nil || a.tool != "" || a.sel != 0 || a.indSel != 0 || a.ruler.state != rulerOff || a.stratPick != nil) && !a.replay.picking {
 		keyDrawEsc.on(func() {
 			a.pickStrategyTrade(nil)
 			a.putDown()

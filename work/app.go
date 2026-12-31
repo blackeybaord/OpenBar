@@ -38,8 +38,10 @@ const (
 	dragSep      // the line above an indicator's pane
 	dragPaneAxis // an indicator's pane's price axis
 	dragMeasure  // the measure being stretched
+	dragBox      // a box around drawings to select
 	dragPaper    // a paper position's stop-loss or take-profit (grab)
 	dragAlert    // an alert's line (alertGrab)
+	dragTime     // an input.time of the indicator selected (timeGrab)
 )
 
 // application is the window's state. Everything here belongs to the main
@@ -101,6 +103,10 @@ type application struct {
 	naming      naming                   // a list's or a section's name being typed
 	openTickers func() ([]byte, error)   // a file of markets to add to the watchlist, nil for none
 	reveal      string                   // the market the watchlist scrolls to, stepped to by the keys
+	// The watchlist's markets selected together, and the ends of the range
+	// Shift selects: where it starts and where it is now.
+	picked            []string
+	pickFrom, pickEnd string
 	// The symbol search over the charts: open, shown last frame, and whether
 	// it is adding a comparison overlay instead of switching the main symbol.
 	symSearch, symShown, symSearchCompare bool
@@ -234,7 +240,7 @@ type application struct {
 	indIdx     int
 	indReveal  bool
 	indFocus   bool
-	indPage    string // the dialog's page: indPageFav, a category…; "" until it opens
+	indPage    string // the dialog's page: indPageFav, a category…; "" until it first opens
 	indDialog  bool
 	indEditing bool
 	indEdit    int64
@@ -253,7 +259,8 @@ type application struct {
 	// A template or a workspace being named, to keep.
 	tplNaming, tplFocus bool
 	tplName             string
-	wsNaming, wsFocus   bool
+	wsNaming            wsAction
+	wsFocus             bool
 	wsName              string
 
 	// A drawing's settings: the dialog, the drawing and its market's
@@ -333,6 +340,9 @@ type application struct {
 	gotoText        string
 	gotoErr         string
 	gotoFocus       bool
+	gotoReplay      *cell // the chart the date starts a replay on, nil to go to it
+	gotoLoop        bool  // that replay loops, to gotoEnd
+	gotoEnd         string
 	plus            plusState
 	alertPrev       map[string]float64
 	indAlertPrev    map[int64]float64
@@ -357,6 +367,8 @@ type application struct {
 	sharing shareState
 	news    newsState
 	cal     calendarState
+
+	histDown historyDownload // 下载历史 K 线: see history_download.go
 
 	// Scripts taken from a link: see script_import.go.
 	urlImport scriptImport
@@ -723,6 +735,7 @@ func (a *application) save() {
 	}
 	defer a.publishUI()
 	a.refreshWatch()
+	a.autosave()
 	if err := saveSettings(a.file, a.current()); err != nil {
 		a.saveErr = err.Error()
 		if !a.saveRetry {
@@ -828,8 +841,8 @@ func (a *application) open(sym, iv string) {
 	if sym != a.symbol || len(a.bars) == 0 {
 		offset = a.margin()
 	}
-	var replay replayState // a replay is of the market it cut, kept to another bar size of it
-	if sym == a.symbol && iv != a.interval && a.replay.active && a.replay.lead == nil {
+	var replay replayState // a replay is of the market it cut, kept to another bar size of it and to 重试
+	if sym == a.symbol && (iv != a.interval || a.replay.restoring()) && a.replay.active && a.replay.lead == nil {
 		replay = a.carriedReplay(iv)
 	}
 	a.awayZoom = a.ownZoom()
@@ -973,6 +986,28 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	if ctx.Err() != nil {
 		return
 	}
+	for n := 1; !previewed && len(bars) == 0 && n <= throttleTries; n++ {
+		until, ok := throttledUntil(err)
+		if !ok {
+			break
+		}
+		refused, why := err, shorten(errText(err), 160)
+		a.postStream(sym, nil, func() {
+			a.each(f, func() {
+				a.loading, a.err = false, why
+				if n == 1 {
+					a.notifyReplayThrottled(refused, false)
+				}
+			})
+		})
+		if !awaitThrottle(ctx, until, n) {
+			return
+		}
+		bars, err = initialKlines(ctx, feed, sym, iv, firstPageBars, nil)
+		if ctx.Err() != nil {
+			return
+		}
+	}
 	// more has the older bars asked for again after a page that came in part:
 	// its fewer bars are not the market's first.
 	more := func(err error) {
@@ -983,7 +1018,10 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	initialBars, initialErr := bars, err
 	a.postStream(sym, nil, func() {
 		if previewed && initialErr != nil && len(initialBars) == 0 {
-			a.each(f, func() { a.stream = reconnecting })
+			a.each(f, func() {
+				a.stream = reconnecting
+				a.notifyReplayThrottled(initialErr, false)
+			})
 			return
 		}
 		if initialErr != nil && len(initialBars) == 0 && a.feeds[f.key] == f {
@@ -996,10 +1034,11 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		}
 		page := &feedPage{bars: slices.Clone(initialBars)}
 		a.each(f, func() {
-			a.loading = false
+			a.loading, a.err = false, ""
 			if initialErr != nil {
 				a.err = shorten(errText(initialErr), 160)
 				if len(initialBars) == 0 {
+					a.notifyReplayThrottled(initialErr, true)
 					return
 				}
 			}
@@ -2277,8 +2316,8 @@ func (a *application) syncClock() {
 
 // watch keeps sym on the watchlist shown, new at the bottom of its market's
 // section, or in a list of the user's own of its first, as the import adds
-// them, and opens the section it is in and scrolls to it, to show where it
-// went.
+// them, and opens the section it is in. The list stays where it is scrolled:
+// who adds several in a row keeps their place.
 func (a *application) watch(sym string) {
 	sec := sectionOf(sym)
 	d := a.deck()
@@ -2301,32 +2340,12 @@ func (a *application) watch(sym string) {
 	if a.watched(sym) {
 		return
 	}
-	if d != nil {
-		groups := cloneGroups(d.Groups)
-		groups[0].Symbols = append(groups[0].Symbols, sym)
-		d.Groups = groups
-	} else {
-		a.set.Watch = append(slices.Clone(a.set.Watch), sym)
-	}
-	a.reveal = sym
-	a.save()
-	a.watchQuotes()
+	a.setListed(a.set.ActiveDeck, []string{sym}, true)
 }
 
 // unwatch takes sym off the watchlist shown, from every section of it.
 func (a *application) unwatch(sym string) {
-	drop := func(s string) bool { return s == sym }
-	if d := a.deck(); d != nil {
-		groups := cloneGroups(d.Groups)
-		for i := range groups {
-			groups[i].Symbols = slices.DeleteFunc(groups[i].Symbols, drop)
-		}
-		d.Groups = groups
-	} else {
-		a.set.Watch = slices.DeleteFunc(slices.Clone(a.set.Watch), drop)
-	}
-	a.save()
-	a.watchQuotes()
+	a.setListed(a.set.ActiveDeck, []string{sym}, false)
 }
 
 // openSymSearch opens the symbol search over the charts, typed seed in it.

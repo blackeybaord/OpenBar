@@ -383,7 +383,7 @@ func (a *application) dropdown(key string, opts []option, cur string, set func(s
 func (a *application) well(key string, read func() (s.Color, hexColor), set func(hexColor)) ui.Element {
 	theme := ui.Current().Theme()
 	current, _ := read()
-	return a.drawingColorControl(theme, a.pal, key, current, set, false, read)
+	return a.drawingColorControl(theme, a.pal, key, current, false, set, false, read)
 }
 
 // upDown is a pair of color wells, for rising and for falling bars.

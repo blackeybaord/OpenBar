@@ -172,7 +172,7 @@ func (a *application) phoneMoreMenu(m *ui.Menu) {
 		case r.active:
 			a.exitReplay()
 		default:
-			a.startPicking()
+			a.beginReplay(a.set.ReplayMode, false)
 		}
 	})
 	// One trade bar at a time: both lie along the chart's foot.

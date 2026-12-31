@@ -220,20 +220,41 @@ func TestChartPinchPriceAxis(t *testing.T) {
 	}
 }
 
+// 回到最新, an icon with its name and key in the tip, shows away from the
+// newest bar and goes back there; so does Alt+Shift+Right (#322).
 func TestLatestButton(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, true)
-	if tt.HasText("回到最新") {
+	if _, ok := tt.Find("回到最新"); ok {
 		t.Fatal("the button shows at the newest bar")
 	}
-	a.view.offset = -200
-	a.cell.repaintData()
-	a.publishUI()
+	back := func() {
+		a.view.offset = -200
+		a.cell.repaintData()
+		a.publishUI()
+		tt.Frame()
+		tt.Frame()
+	}
+	back()
+	if b := findBounds(t, tt, "回到最新"); b.W != 28 || b.H != 28 {
+		t.Fatalf("the button is %+v, not an icon alone", b)
+	}
+	hover(t, tt, "回到最新")
+	tt.Advance(time.Second)
 	tt.Frame()
-	tt.Frame()
+	if key := commands[cmdLatest].def.String(); !tt.HasText(lang.F("%s（%s）", "回到最新", key)) {
+		t.Errorf("the tip does not show %s", key)
+	}
+	shot(t, tt, "latest")
 	click(t, tt, "回到最新")
 	if a.view.offset != defaultView().offset || a.drag != dragNone {
 		t.Fatalf("offset %v drag %v after the click", a.view.offset, a.drag)
+	}
+	back()
+	spacing := a.view.spacing
+	press(tt, ui.Alt|ui.Shift, ui.KeyRight)
+	if a.view.offset != defaultView().offset || a.view.spacing != spacing {
+		t.Fatalf("view %+v after the key", a.view)
 	}
 }
 

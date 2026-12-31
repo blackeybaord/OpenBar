@@ -120,7 +120,7 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 - **Hot-reloading Pine Script v5/v6 & `strategy()` backtesting**: Paste indicators or strategies via "Import from clipboard", write in the syntax-highlighted editor, or drop `.pine` files into your local `indicators/` folder for 1.5-second hot reload. Open the **Strategy Tester** (<kbd>Alt+B</kbd>) for no-lookahead next-bar-open backtests, O(1) incremental live-tick snapshots, per-entry-ID pyramiding lots, dual-pane equity and drawdown curves, clickable trade rows that jump to the bar and ring the trade on the chart, one backtest range shared by the report, the inputs dialog and the chart markers, and built-in Dual EMA Crossover and SuperTrend strategies.
 
 ### 4. 30 Drawing Tools, Anchored VWAP, Measure Ruler & Object Tree
-- **Persisted drawing tools**: Trendline, ray, horizontal/vertical/cross lines, horizontal ray, parallel channel, 8-grip rectangle, customizable Fibonacci retracement and three-point trend-based extension, Fib time zone and trend-based Fib time, **Anchored VWAP (AVWAP)** (draggable anchor, ±Nσ standard deviation bands, and right price-axis label), price range, date range, date and price range, text, Arrow Up, Arrow Down, Callout bubble, freehand Brush, and **Long/Short risk-reward position tools** (computing quantity and target/stop PnL from account equity and risk percent). Drawings go on the candles or in any indicator's pane (RSI, MACD…), at that indicator's own values. Anchored by timestamp across intervals, with hover endpoint dragging, magnet mode, favorites toolbar, and Save as Default. Hold Command on macOS or Ctrl on Windows to temporarily invert the magnet while placing a point or dragging a handle.
+- **Persisted drawing tools**: Trendline, ray, horizontal/vertical/cross lines, horizontal ray, parallel channel, Andrews pitchfork, 8-grip rectangle, customizable Fibonacci retracement and three-point trend-based extension, Fib time zone and trend-based Fib time, **Anchored VWAP (AVWAP)** (draggable anchor, ±Nσ standard deviation bands, and right price-axis label), price range, date range, date and price range, text, Arrow Up, Arrow Down, Callout bubble, freehand Brush, and **Long/Short risk-reward position tools** (computing quantity and target/stop PnL from account equity and risk percent). Drawings go on the candles or in any indicator's pane (RSI, MACD…), at that indicator's own values. Anchored by timestamp across intervals, with hover endpoint dragging, magnet mode, favorites toolbar, and Save as Default. Hold Command on macOS or Ctrl on Windows to temporarily invert the magnet while placing a point or dragging a handle.
 - **Measure ruler & Object Tree**: Click the left-rail ruler or hold <kbd>Shift</kbd>+click/drag in cursor mode to measure price delta, bar count, duration, and cumulative volume transiently. Left rail adds Stay in Drawing Mode, Lock All Drawings, and **Object Tree** (<kbd>Alt+O</kbd> or context menu) to manage indicators, drawings, and alerts in one dialog. It also sets which of the candles and their overlays is on top, as does **Visual order** in the right-click menu of an indicator's legend row.
 
 ### 5. Background Desktop Price Alerts & 41 Multi-Chart Layouts
@@ -170,7 +170,7 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## OpenBar vs. TradingView Desktop
 
-| Criterion | OpenBar (v0.20.16) | TradingView Desktop (Free tier) |
+| Criterion | OpenBar (v0.20.17) | TradingView Desktop (Free tier) |
 |---|---|---|
 | **Runtime & package size** | Native Go + MyGo binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP) | Electron / Chromium wrapper with larger footprint |
 | **Account & pricing** | MIT open-source, free, no login or API key for charting, no ads | Account required; paid plans unlock core charting limits |
@@ -202,13 +202,13 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## Download & Quick Start
 
-Download `v0.20.16` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
+Download `v0.20.17` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
 
-- **macOS 13+**: Download `OpenBar-v0.20.16-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.16-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
-- **Android 8+ (64-bit, beta)**: Download `OpenBar-v0.20.16-android-arm64.apk` and install it. It does not update itself: install a new version over the old one, and your settings and data stay.
-- **iPhone / iPad (iOS 17+, beta)**: `OpenBar-v0.20.16-ios-unsigned.ipa` is not signed, so it does not install by itself: sign and install it with your own Apple account through a tool such as AltStore or Sideloadly. A free account's signature lasts 7 days, then it has to be signed again. It does not update itself.
-- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.16-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
-- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.16-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.16-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
+- **macOS 13+**: Download `OpenBar-v0.20.17-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.17-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
+- **Android 8+ (64-bit, beta)**: Download `OpenBar-v0.20.17-android-arm64.apk` and install it. It does not update itself: install a new version over the old one, and your settings and data stay.
+- **iPhone / iPad (iOS 17+, beta)**: `OpenBar-v0.20.17-ios-unsigned.ipa` is not signed, so it does not install by itself: sign and install it with your own Apple account through a tool such as AltStore or Sideloadly. A free account's signature lasts 7 days, then it has to be signed again. It does not update itself.
+- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.17-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
+- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.17-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.17-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
 - **Language & self-updates**: Follows OS locale automatically (English, Simplified or Traditional Chinese; switchable under **Settings › Appearance › Language**, which also has Spanish and right-to-left Arabic in beta: what is not translated yet shows in English). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### MetaTrader 5
@@ -224,6 +224,8 @@ If candles are hours off from MT5's, set the broker's server time with `--server
 
 ### Local history
 
+**Tools › Download candle history…** in the top bar downloads the candles between two dates: 1-minute ones go straight into the `history` folder below (`Biquote:XAUUSD` as `Biquote-XAUUSD`; search `HIST` to find it), and any timeframe can be exported as CSV. How far back it goes is up to the data source.
+
 To replay further back than the free sources go, put minutes you have in a `history` folder beside `settings.json` (its place is under [local storage paths](#supported-markets--data-feeds)), a folder for each market and a file for each month (UTC):
 
 ```
@@ -238,7 +240,7 @@ A line is a minute: when it opened (Unix ms), open, high, low, close, volume, ol
 1793629800000,25811.25,25816.5,25809,25814.75,412
 ```
 
-Search `NQ` or `HIST` and pick `HIST:NQ`. Days run from 18:00 in New York, as the CME's do, for every market in the folder. OpenBar only reads these files; make sure your source lets you use its data this way.
+Search `NQ` or `HIST` and pick `HIST:NQ`. Days run from 18:00 in New York, as the CME's do, for every market in the folder. Apart from the download above, which adds its minutes to the month's `.csv`, OpenBar only reads these files; make sure your source lets you use its data this way.
 
 ### Build from Source
 
@@ -267,8 +269,9 @@ go build -trimpath -ldflags="-s -w" -o ../outputs/openbar .
 |---|---|---|
 | **Chart navigation** | Drag / Scroll wheel | Pan time / Zoom anchored at cursor across all panes |
 | **Price scale** | Wheel or drag price axis / Double-click axis | Manual price scaling / Reset to auto scale |
-| **Maximize pane** | Double-click main chart or indicator pane | Maximize the current pane; double-click again to restore the pane layout, keeping zoom and indicator settings. Settings › Candles › Double-click chart can make it reset the chart instead (on a daily chart, open that day's intraday chart) |
+| **Maximize pane** | Double-click main chart or indicator pane | Maximize the current pane; double-click again to restore the pane layout, keeping zoom and indicator settings. In a multi-chart layout, double-clicking a chart with no indicator panes maximizes that chart, and again restores the layout. Settings › Candles › Double-click chart can make it reset the chart instead (on a daily chart, open that day's intraday chart) |
 | **Reset chart** | <kbd>Ctrl+R</kbd> (macOS <kbd>⌘R</kbd>) / Context menu Reset chart | Jump to the latest bar, restore default zoom, and reset all panes to automatic price scaling; rebind the shortcut in Settings |
+| **Latest bar** | <kbd>Alt+Shift+→</kbd> (macOS <kbd>⌥⇧→</kbd>) / The » button at the bottom right | Scroll to the latest bar, keeping zoom and price scale; rebind the shortcut in Settings |
 | **Daily intraday** | Right-click a daily bar column and choose Open this day's intraday chart | Open that day's intraday chart (<kbd>PageUp</kbd>/<kbd>PageDown</kbd> changes day, wheel stitches up to 10 days); optionally enable single-click in Settings |
 | **Timeframes & date** | Keys <kbd>1</kbd>–<kbd>9</kbd> / <kbd>Alt+G</kbd> | Quick interval switcher; an interval the menu lacks (`6`, `90`, `2D`) joins it on Enter; digits starting with 0, 5+ digits or over 1440 open Symbol Search / Go to Date |
 | **UI zoom** | <kbd>⌘=</kbd> / <kbd>⌘-</kbd> / <kbd>⌘0</kbd> | Zoom interface in, out, or reset to 100% |
@@ -276,6 +279,7 @@ go build -trimpath -ldflags="-s -w" -o ../outputs/openbar .
 | **Watchlist layout** | Drag left edge / Top-bar watchlist button | Resize width / Dock right, bottom multi-column, or hide; click left ribbon to flag & filter |
 | **Drawings** | Top-bar Draw button / Double-click drawing / <kbd>Esc</kbd> or right-click | Toggle left rail / Open style dialog / Exit tool & deselect; <kbd>⌘Z</kbd>/<kbd>⇧⌘Z</kbd>, <kbd>⌘C</kbd>/<kbd>⌘V</kbd>, <kbd>Delete</kbd> |
 | **Line tools** | <kbd>Alt+T</kbd> / <kbd>Alt+H</kbd> / <kbd>Alt+V</kbd> / <kbd>Alt+C</kbd> (macOS <kbd>⌥</kbd>) | Take up the trend, horizontal, vertical or cross line, as in TradingView; rebind them in Settings. The market heatmap is <kbd>Alt+M</kbd> |
+| **Select several drawings** | <kbd>Alt</kbd> or <kbd>⌘</kbd> (<kbd>Ctrl</kbd> on Windows / Linux)+click a drawing / drag from an empty spot | Add or remove a drawing / box-select; the selected ones move, restyle, lock, hide and delete together, each a single undo step |
 | **Measure & tree** | <kbd>Shift</kbd>+click or drag / <kbd>Alt+O</kbd> | Transient measure ruler / Open Object Tree (indicators, drawings, alerts) |
 | **Alerts & replay** | <kbd>Alt+A</kbd> / Price-axis hover `⊕` / Top-bar Replay | Create & manage price alerts / Pick bar to start Replay with paper trading (<kbd>Shift+→</kbd> / <kbd>Shift+←</kbd> steps forward / back) |
 | **Strategy & screener** | <kbd>Alt+B</kbd> / <kbd>Alt+S</kbd> | Open Strategy Tester (equity curve, drawdown, trade list) / Open Watchlist Technical Screener |

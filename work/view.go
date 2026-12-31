@@ -303,7 +303,7 @@ func (a *application) shortcuts() {
 	replayKeys := modelValue(a, func() [3]bool { return [3]bool{a.replay.active, a.replay.picking, a.modalOpen() || a.typing()} })
 	ui.DynamicOn(replayKeys.Get, func([3]bool) { a.in(w, a.replayShortcuts) })
 	drawingKeys := modelValue(a, func() [8]bool {
-		return [8]bool{a.modalOpen() || a.typing(), a.sel != 0, a.tool != "" || a.creating != nil || a.ruler.state != rulerOff, a.creating != nil && a.creating.Kind == "path", len(a.undo) > 0, len(a.redo) > 0, a.clip != nil && a.clipSym == a.symbol, a.replay.picking}
+		return [8]bool{a.modalOpen() || a.typing(), a.sel != 0, a.indSel != 0 || a.tool != "" || a.creating != nil || a.ruler.state != rulerOff, a.creating != nil && a.creating.Kind == "path", len(a.undo) > 0, len(a.redo) > 0, a.clip != nil && a.clipSym == a.symbol, a.replay.picking}
 	})
 	ui.DynamicOn(drawingKeys.Get, func([8]bool) { a.in(w, a.drawingShortcuts) })
 	a.zoomShortcuts()
@@ -334,6 +334,7 @@ func (a *application) dialogs(sk skin) {
 		{func() bool { return a.mkt.Open }, a.marketMapDialog},
 		{func() bool { return a.notesOpen }, a.notesDialog},
 		{func() bool { return a.sharing.Open }, a.shareDialog},
+		{func() bool { return a.histDown.Open }, a.historyDownloadDialog},
 		{func() bool { return a.urlImport.Open }, a.scriptImportDialog},
 		{func() bool { return a.news.Open }, a.newsDialog},
 		{func() bool { return a.cal.Open }, a.calendarDialog},
@@ -715,10 +716,13 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, mygostyle.Col
 	return text, col
 }
 
-// marketState is streamState but for a US stock whose prices come live in the
-// regular session: 交易中, as its detail says 盘前 and 盘后 outside it (#258).
+// marketState is streamState but for a market open whose prices come live, 交易中:
+// a US stock in the regular session, as its detail says 盘前 and 盘后 outside it
+// (#258), and a coin or a perpetual, which never close (#303).
 func (a *application) marketState(t *ui.Theme, k palette) (string, mygostyle.Color) {
-	if a.stream == live && len(a.bars) > 0 && market.IsUSStock(a.symbol) && a.delay() == 0 && market.USOpen(time.Now().Add(time.Duration(a.clock)*time.Millisecond)) {
+	sec := sectionOf(a.symbol)
+	open := sec == "crypto" || sec == "perp" || market.IsUSStock(a.symbol) && market.USOpen(time.Now().Add(time.Duration(a.clock)*time.Millisecond))
+	if open && a.stream == live && len(a.bars) > 0 && a.delay() == 0 {
 		return lang.T("交易中"), paletteFor(t.Dark).up
 	}
 	return a.streamState(t, k)
@@ -843,7 +847,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 	})
 	var countdownAxis ui.Element
 	var timer barCountdown
-	var hx, hy float32
+	hx, hy := float32(-1), float32(-1) // none until the pointer moves: a chart made anew under it is entered first
 	var over, dot bool
 	// The bar read out is an index into the bars: other bars under a still pointer move it.
 	ui.Watch(cl.dataRevision.Get, func(_, _ uint64) {
@@ -863,7 +867,13 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			dot = false
 			tag, _ := a.paperHitAt(hx, hy)
 			tagPart := tag.part
+			onTime := false
+			if a.drag == dragNone && over && len(a.bars) > 0 {
+				_, onTime = a.timeAnchorAt(hx, hy)
+			}
 			switch {
+			case a.drag == dragTime || onTime:
+				cursor = mygostyle.CursorResizeEW
 			case a.drag == dragSep || a.drag == dragNone && over && len(a.bars) > 0 && a.sepAt(hy) >= 0:
 				cursor = mygostyle.CursorResizeRow
 			case a.drag == dragDrawing || a.drag == dragChart && math.Hypot(float64(hx-a.pressX), float64(hy-a.pressY)) > 3:
@@ -898,7 +908,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			bottom := a.boxH - zoomBarB
 			nearZoom.Set(over && a.plotW >= zoomBarW+8 && hx >= left-zoomBarSlack && hx <= left+zoomBarW+zoomBarSlack && hy >= bottom-zoomChip-zoomBarSlack && hy <= bottom+zoomBarSlack)
 			if movePlus != nil {
-				movePlus(hx, hy, over && !a.draggingLine())
+				movePlus(hx, hy, over && !a.draggingLine() && a.indSel == 0) // it would cover a time by the axis
 			}
 			a.findCross(cl, hx, hy, over)
 			for _, other := range a.cells[:min(layoutCells(a.set.Layout), len(a.cells))] {
@@ -926,7 +936,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 	ui.OnCleanup(hand.endHold)
 	menuOpen := ui.NewSignal(false)
 	box.Style(mygostyle.Cursor(cursorShape)).OnHover(func(in bool) {
-		over = in && !(a.mobile && (hand.pinching() || hand.byPen)) || cl.tracking
+		over = in && hx >= 0 && !(a.mobile && (hand.pinching() || hand.byPen)) || cl.tracking
 		if in {
 			cl.legendRow = ""
 		}
@@ -957,7 +967,8 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				a.menuDrawing = 0
 				if ev.Button != 0 && a.tool == "" && a.creating == nil {
 					if d, _ := a.drawingAt(ev.X, ev.Y); d != nil {
-						a.menuDrawing, a.sel = d.ID, d.ID // selected, as TradingView's
+						a.menuDrawing = d.ID
+						a.selectPressed(d.ID) // selected, as TradingView's
 					}
 				}
 			}
@@ -1009,7 +1020,8 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				price = a.roundPrice(a.symbol, a.shown.at(hy, a.axis))
 			}
 			if d, _ := a.drawingAt(hx, hy); d != nil {
-				a.menuDrawing, a.sel = d.ID, d.ID
+				a.menuDrawing = d.ID
+				a.selectPressed(d.ID)
 			}
 			a.chartMenu(m, price, hx, hy)
 		})
@@ -1105,11 +1117,13 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			type selection struct {
 				id                       int64
 				creating, hidden, locked bool
+				group                    string
 			}
 			sel := modelValue(a, func() selection {
 				var d *drawing
-				a.on(cl, func() { d = a.drawingByID(cl.sel) })
-				return selection{cl.sel, cl.creating != nil, a.set.HideDrawings, d != nil && d.Locked}
+				var group string
+				a.on(cl, func() { d, group = a.drawingByID(cl.sel), a.groupKey() })
+				return selection{cl.sel, cl.creating != nil, a.set.HideDrawings, d != nil && d.Locked, group}
 			})
 			ui.DynamicOn(sel.Get, func(selection) { a.on(cl, func() { a.drawingBar(t, k) }) })
 			if a.phone {
@@ -1186,18 +1200,23 @@ func overlay() ui.Element {
 	return ui.Column().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0), mygostyle.Right(axisW), mygostyle.Bottom(timeH), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Gap(10))
 }
 
+// latestButton goes back to the newest bar, while that is out of sight.
 func (a *application) latestButton(k palette) {
-	b := ui.Row().Key("latest").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(axisW+14), mygostyle.Bottom(timeH+14), mygostyle.Height(28), mygostyle.Padding(0, 12, 0, 12), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Radius(14), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("回到最新"))
+	tip := modelValue(a, func() string { return a.tip(lang.T("回到最新"), cmdLatest) })
+	b := ui.ButtonBase().Key("latest").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(axisW+14), mygostyle.Bottom(timeH+14), mygostyle.Width(28), mygostyle.Height(28), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("回到最新")).Tooltip(tip.Get)
 	b.Style(mygostyle.Background(k.label), mygostyle.Hover(mygostyle.Background(k.accent))).Children(func() {
-		ui.Text(lang.T("回到最新")).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.onLabel))
-		ui.Icon(latestIcon).Style(mygostyle.Width(12), mygostyle.Height(12), mygostyle.TextColor(k.onLabel))
+		ui.Icon(latestIcon).Style(mygostyle.Width(16), mygostyle.Height(16), mygostyle.TextColor(k.onLabel))
 	})
-	b.OnClick(func() {
-		a.view.offset = a.home()
-		a.syncTime()
-		a.cell.repaintData()
-		a.publishUI()
-	})
+	b.OnClick(a.showLatest)
+}
+
+// showLatest goes back to the newest bar, the zoom and the prices as they are.
+func (a *application) showLatest() {
+	a.glide = glide{}
+	a.view.offset = a.home()
+	a.syncTime()
+	a.cell.repaintData()
+	a.publishUI()
 }
 
 // scaleButtons, in the corner under the price axis, are TradingView's A and
@@ -1457,7 +1476,7 @@ func (a *application) chartTime() time.Time {
 // price axis the wheel, and a drag up or down, scale the prices, which then
 // stay put, the chart dragging them up and down too, until an axis double
 // click fits them again. A plain double click in a pane toggles its temporary
-// maximization, or, as the settings may say, opens a day's minutes on a chart
+// maximization, or the chart's in a layout of several (doubleClickMaximizes), or, as the settings may say, opens a day's minutes on a chart
 // of days and resets the view elsewhere. On a chart of days a click opens its
 // minutes when the settings say so. An indicator's pane is the same
 // (paneInput), its prices scaled on their own; the time is the same for all
@@ -1477,7 +1496,7 @@ func (a *application) chartInput(ev ui.PointerEvent) bool {
 	if picking && ev.Y < a.boxH-timeH && a.pickInput(ev) {
 		return true
 	}
-	if a.paperInput(ev) || a.alertInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis) {
+	if a.timeAnchorInput(ev) || a.paperInput(ev) || a.alertInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis) {
 		return true
 	}
 
@@ -1497,6 +1516,8 @@ func (a *application) chartInput(ev ui.PointerEvent) bool {
 					a.resetView()
 				}
 			case ev.Y >= a.boxH-timeH:
+			case inMain && a.doubleClickMaximizes():
+				a.maximize(slices.Index(a.cells, a.cell))
 			case inMain:
 				a.togglePane(0)
 			default:
@@ -1546,6 +1567,10 @@ func (a *application) chartInput(ev ui.PointerEvent) bool {
 		clicked := a.drag == dragChart && ev.Kind != ui.PointerCancel && a.tool == "" && a.creating == nil &&
 			math.Hypot(float64(ev.X-a.pressX), float64(ev.Y-a.pressY)) <= 3
 		a.drag = dragNone
+		if clicked && a.indSel != 0 {
+			a.indSel = 0
+			a.publishUI()
+		}
 		if clicked && a.set.Chart.ClickIntraday {
 			// The second click of a double click lands on the dialog's
 			// backdrop: for a moment, that closes nothing.
@@ -1964,6 +1989,9 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 	row := ui.Row().Key("row-"+sym).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(quoteRowH), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, watchRemovePad, 0, 16).Logical()), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label)
 	hovered := ui.NewSignal(false)
 	row.OnHover(hovered.Set).OnClick(func() {
+		if a.pick(sym, ui.Current().Modifiers()) {
+			return
+		}
 		if sym != a.symbol {
 			a.openSynced(sym, a.interval)
 		}
@@ -1973,12 +2001,18 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 	})
 	row.Style(mygostyle.Background(func() mygostyle.Color {
 		a.watchRevision.Get()
+		if slices.Contains(a.picked, sym) {
+			return k.chosen
+		}
 		if sym == a.symbol {
 			return k.sel
 		}
 		return mygostyle.Color{}
 	}), mygostyle.Dynamic(func() mygostyle.Attr {
 		a.watchRevision.Get()
+		if slices.Contains(a.picked, sym) {
+			return mygostyle.Hover(mygostyle.Background(k.chosen))
+		}
 		if sym == a.symbol {
 			return mygostyle.Hover(mygostyle.Background(k.sel))
 		}
@@ -2015,8 +2049,11 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 		type values struct {
 			price, move, pct string
 			ink              mygostyle.Color
+			flash            priceFlash
 		}
 		day := modelValue(a, func() dayOpen { return a.dayOpens[sym] })
+		c := ui.Current()
+		var flash priceFlash
 		quote := ui.NewMemo(func() values {
 			day.Get()
 			a.watchRevision.Get()
@@ -2024,12 +2061,16 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 			price, move, pct, col := "—", "", "", t.TextMuted
 			if hasQ {
 				price = a.commaPrice(sym, q.Last)
+				flash.note(q.Last, price, c.Now())
 				if chg, ok := a.change(sym, q); ok { // from when the day began
 					move, pct, col = a.signedPrice(sym, q.Last-q.Last/(1+chg)), lang.Signed(fmt.Sprintf("%+.2f%%", chg*100)), k.move(chg)
 				}
+			} else {
+				flash.note(0, "", c.Now())
 			}
-			return values{price, move, pct, col}
+			return values{price, move, pct, col, flash}
 		})
+		tick := flashTicks(func() flashRun { return quote.Get().flash.run() })
 		size := func(of func(string) (float64, bool)) func() string {
 			return ui.NewMemo(func() string {
 				a.watchRevision.Get()
@@ -2045,7 +2086,11 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 			}
 			switch n.key {
 			case "last":
-				cell(func() string { return quote.Get().price }, 14, func() mygostyle.Color { return k.text }).Style(mygostyle.FontWeight(500))
+				ui.Spans(func() []ui.Span {
+					tick.Get()
+					v := quote.Get()
+					return v.flash.spans(v.price, k.text, k.up, k.down, c.Now())
+				}).PassThrough(true).Style(mygostyle.FontSize(14), mygostyle.FontWeight(500), mygostyle.FontFeatures("tnum"), mygostyle.Width(n.w), mygostyle.NoShrink(true), mygostyle.TextAlign(mygostyle.End), mygostyle.SingleLine(true))
 			case "chg":
 				cell(func() string { return quote.Get().move }, 13, func() mygostyle.Color { return quote.Get().ink })
 			case "pct":

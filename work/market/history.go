@@ -2,6 +2,7 @@ package market
 
 import (
 	"bufio"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -182,6 +183,55 @@ func (m historyMonth) bars(iv Interval, open func(int64) int64) ([]Bar, error) {
 	k.bars[key] = out
 	return out, nil
 }
+
+// Save keeps bars, minutes of code oldest first, in Dir: a file a month (UTC),
+// joined with the minutes the month has already, bars' own taking their place.
+// The month's .csv is read before a .csv.gz or .part.csv, which stay as they
+// are.
+func (h History) Save(code string, bars []Bar) error {
+	dir := filepath.Join(h.Dir, code)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	minute := Interval{N: 1, Unit: 'm'}
+	open, _ := historyBuckets(minute)
+	months := h.months(code)
+	for len(bars) > 0 {
+		t := time.UnixMilli(bars[0].T).UTC()
+		from := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+		n, _ := slices.BinarySearchFunc(bars, from.AddDate(0, 1, 0).UnixMilli(), barAt)
+		month := bars[:n]
+		bars = bars[n:]
+		if i := slices.IndexFunc(months, func(m historyMonth) bool { return m.from == from.UnixMilli() }); i >= 0 {
+			have, err := months[i].bars(minute, open)
+			if err != nil {
+				return err
+			}
+			// Stable, so that of two of a minute the new one comes first.
+			month = slices.Concat(month, have)
+			slices.SortStableFunc(month, func(a, b Bar) int { return cmp.Compare(a.T, b.T) })
+			month = slices.CompactFunc(month, func(a, b Bar) bool { return a.T == b.T })
+		}
+		var text []byte
+		for _, b := range month {
+			text = strconv.AppendInt(text, b.T, 10)
+			for _, v := range []float64{b.O, b.H, b.L, b.C, b.V} {
+				text = strconv.AppendFloat(append(text, ','), v, 'f', -1, 64)
+			}
+			text = append(text, '\n')
+		}
+		file := filepath.Join(dir, from.Format("2006-01")+".csv")
+		if err := os.WriteFile(file+".tmp", text, 0o644); err != nil {
+			return err
+		}
+		if err := os.Rename(file+".tmp", file); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func barAt(b Bar, t int64) int { return cmp.Compare(b.T, t) }
 
 func historyLine(s string) (Bar, bool) {
 	var v [6]float64

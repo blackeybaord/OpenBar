@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"slices"
 	"sort"
 	"strconv"
@@ -12,6 +14,7 @@ import (
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"candle/exness"
 	"candle/lang"
 	"candle/market"
 )
@@ -38,15 +41,23 @@ var replaySpeeds = []float64{0.5, 1, 2, 5, 10}
 // replayState is a chart's replay. picking and active go together while a
 // new bar is picked during a replay, whose cut stays till one is.
 type replayState struct {
-	picking bool         // the next click on the chart picks the bar to cut at
-	pickAt  int64        // by finger, the time of the bar a tap has marked to cut at, 0 for none
-	active  bool         // the chart shows full up to cut
-	playing bool         // stepping on by itself, at speed
-	full    []market.Bar // every bar: the live ones go on here
-	cut     int          // the newest bar shown, in full
-	next    time.Time    // when playing steps next
-	menu    bool         // the menu of speeds is open
-	sim     paperAccount // paper trading in the replay, at the prices it shows
+	picking bool  // the next click on the chart picks the bar to cut at
+	pickAt  int64 // by finger, the time of the bar a tap has marked to cut at, 0 for none
+	// pickLoop is that picking is for a loop, its two ends in turn: pickFrom
+	// is the time of the first once picked. The loop playing goes from the
+	// bar holding loopFrom to the one holding loopTo, 0 for none.
+	pickLoop         bool
+	pickFrom         int64
+	loopFrom, loopTo int64
+	active           bool         // the chart shows full up to cut
+	playing          bool         // stepping on by itself, at speed
+	full             []market.Bar // every bar: the live ones go on here
+	cut              int          // the newest bar shown, in full
+	next             time.Time    // when playing steps next
+	menu             bool         // the menu of speeds is open
+	// modeMenu is that the menu of the ways to pick the start is open.
+	modeMenu bool
+	sim      paperAccount // paper trading in the replay, at the prices it shows
 	// step is the bar size it steps by, "" for the chart's; sub are those
 	// bars from the cut's on, once they came, subCut the newest shown.
 	// stepping while they are asked for; stepGen tells the answer for the
@@ -60,6 +71,10 @@ type replayState struct {
 	// pending, while the bars of a timeframe switched to are on their way,
 	// is where the replay had got to, to cut them there once they come.
 	pending *replayPending
+	// tries is how many times those bars were asked for again after a 429,
+	// throttled that they wait to be, or were too often to go on by itself.
+	tries     int
+	throttled bool
 	// lead is the chart whose replay this one follows,
 	// nil for a replay of its own (syncReplays); blind, following, that its
 	// bars do not reach back to the lead's time, so it shows none.
@@ -257,9 +272,11 @@ func (a *application) startPicking() {
 	}
 	a.clearRuler()
 	a.tool, a.creating, a.textMenu, a.brushMenu, a.fibMenu, a.shapeMenu = "", nil, false, false, false, false
+	was := r.picking
 	r.picking, r.playing, r.menu, r.pickAt = true, false, false, 0
+	r.pickLoop, r.pickFrom = false, 0
 	a.cell.tracking = false // a finger marks the cut now
-	if r.active {           // the bars past the cut come back to pick from, those in sight staying
+	if r.active && !was {   // the bars past the cut come back to pick from, those in sight staying
 		a.bars = slices.Clone(r.full)
 		a.view.offset -= float32(len(r.full) - 1 - r.cut)
 	}
@@ -288,7 +305,7 @@ func (a *application) pickInput(ev ui.PointerEvent) bool {
 		if ev.Kind != ui.PointerPress || ev.Button != 0 {
 			return false
 		}
-		a.cutAt(a.rawBarIndex(a.hoverBar(ev.X, ev.Y, true)))
+		a.pickBar(a.rawBarIndex(a.hoverBar(ev.X, ev.Y, true)))
 		return true
 	}
 	const slop = 8 // a fingertip's tap wanders
@@ -323,11 +340,11 @@ func (r *replayState) pickedBar(bars []market.Bar) (int, bool) {
 	return min(i, len(bars)-2), i >= 0 && len(bars) >= 2
 }
 
-// cutPicked starts the replay at the bar marked.
+// cutPicked picks the bar marked.
 func (a *application) cutPicked() {
 	bars, _ := a.displayBars()
 	if i, ok := a.replay.pickedBar(bars); ok {
-		a.cutAt(a.rawBarIndex(i))
+		a.pickBar(a.rawBarIndex(i))
 	}
 }
 
@@ -350,6 +367,7 @@ func (a *application) cutAt(i int) {
 	r.stepGen++
 	r.cut = min(max(i, 0), len(r.full)-2)
 	r.active, r.picking, r.playing, r.pickAt = true, false, false, 0
+	r.loopFrom, r.loopTo = 0, 0
 	a.bars = slices.Clone(r.full[:r.cut+1])
 	r.sim.mark("", a.bars[len(a.bars)-1].C)
 	a.view.offset, a.scale = a.home(), prices{}
@@ -372,7 +390,7 @@ func (a *application) carriedReplay(iv string) replayState {
 	if to, _ := intervalOf(iv); !ok || !formsBars(s.ms, to.ms) {
 		step = ""
 	}
-	return replayState{active: true, sim: r.sim, step: step, stepGen: r.stepGen + 1, pending: p}
+	return replayState{active: true, sim: r.sim, step: step, stepGen: r.stepGen + 1, pending: p, loopFrom: r.loopFrom, loopTo: r.loopTo}
 }
 
 // formsBars is whether bars step ms long make whole ones of ms: 5 minutes are
@@ -524,7 +542,7 @@ func (a *application) resumeReplay() {
 func (a *application) restoreReplay() {
 	r := &a.replay
 	p := r.pending
-	if !r.restoring() || len(r.full) == 0 {
+	if !r.restoring() || r.throttled || len(r.full) == 0 {
 		return
 	}
 	if r.ahead != nil && p.at > r.ahead[0].T {
@@ -593,7 +611,7 @@ func (a *application) restoreReplay() {
 		a.replayUnreached(nil)
 		return
 	}
-	r.pending = nil
+	r.pending, r.tries = nil, 0
 	r.cut, r.blind = i, false
 	r.sub, r.subCut = nil, 0
 	a.bars = slices.Clone(r.full[:i+1])
@@ -616,8 +634,12 @@ func (a *application) restoreReplay() {
 
 // replayUnreached ends a replay whose time the bars of a timeframe switched
 // to do not reach, for err or for there being none, and says so. A chart
-// following shows none of its bars rather than those after that time.
+// following shows none of its bars rather than those after that time. Bars a
+// throttle held back are asked for again instead.
 func (a *application) replayUnreached(err error) {
+	if errors.Is(err, context.Canceled) || a.replayThrottled(err) {
+		return
+	}
 	r := &a.replay
 	r.pending = nil
 	if r.lead != nil {
@@ -637,6 +659,80 @@ func (a *application) replayUnreached(err error) {
 		a.notify(lang.T("这个周期取不到回放到的那段 K 线，已退出回放"), "")
 	}
 	a.exitReplay()
+}
+
+// throttleTries is how many times bars a 429 held back are asked for again,
+// and throttlePause how much longer each wait is than the one before, where
+// the market does not ask for more (overridable in tests).
+const throttleTries = 3
+
+var throttlePause = 2 * time.Second
+
+// throttledUntil is when bars a 429 held back may be asked for again, false
+// for any other error.
+func throttledUntil(err error) (time.Time, bool) {
+	var e *exness.Error
+	if !errors.As(err, &e) || e.Status != http.StatusTooManyRequests {
+		return time.Time{}, false
+	}
+	return e.RetryAt, true
+}
+
+// awaitThrottle waits to ask for the nth time again, false once ctx ends.
+func awaitThrottle(ctx context.Context, until time.Time, n int) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(max(time.Until(until), time.Duration(n)*throttlePause)):
+		return true
+	}
+}
+
+// replayThrottled keeps the replay at the time it had got to while a throttle
+// holds its bars back, asking for them again after it. After throttleTries it
+// leaves that to the chart's 重试, or, following, to the lead's next step. It
+// is false for any other error.
+func (a *application) replayThrottled(err error) bool {
+	r := &a.replay
+	until, ok := throttledUntil(err)
+	switch {
+	case !ok || r.tries == throttleTries && r.lead != nil:
+		return false
+	case r.tries == throttleTries:
+		r.throttled, a.err = true, shorten(errText(err), 160)
+		a.notifyReplayThrottled(err, true)
+		return true
+	}
+	r.throttled = true
+	r.tries++
+	if r.tries == 1 {
+		a.notifyReplayThrottled(err, false)
+	}
+	c, ctx, gen, sym, n := a.cell, a.ctx, a.gen, a.symbol, r.tries
+	a.spawn(func() {
+		if !awaitThrottle(ctx, until, n) {
+			return
+		}
+		a.postStream(sym, c, func() {
+			if gen == c.gen {
+				c.replay.throttled = false
+				a.on(c, a.restoreReplay)
+			}
+		})
+	})
+	return true
+}
+
+// notifyReplayThrottled says, of a replay whose bars err held back for a
+// throttle, that it waits it out, or gave up.
+func (a *application) notifyReplayThrottled(err error, gaveUp bool) {
+	switch _, ok := throttledUntil(err); {
+	case !ok || !a.replay.restoring():
+	case gaveUp:
+		a.notify(lang.T("行情仍被限流，回放保留在原来的时间，稍后点「重试」继续"), "")
+	default:
+		a.notify(lang.T("行情请求被限流，回放保留在原来的时间，稍后自动重试"), "")
+	}
 }
 
 // replayOlder asks for the page before the bars of a timeframe switched to,
@@ -861,9 +957,9 @@ func (a *application) replayEndAt() int64 {
 
 // firstCut is the furthest back the replay may step: to the bar holding the
 // paper account's newest trade or order, which would not have happened yet
-// before it.
+// before it, or to a loop's start.
 func (r *replayState) firstCut() int {
-	lock := r.sim.lockedAt()
+	lock := max(r.sim.lockedAt(), r.loopFrom)
 	if lock == 0 {
 		return 0
 	}
@@ -882,8 +978,14 @@ func (a *application) replayStep(by int) bool {
 	if !r.active || r.stepping || r.restoring() {
 		return false
 	}
+	if by > 0 && r.loopEnds() {
+		a.loopBack()
+		return true
+	}
+	// The cut may be before the account's newest trade, by a loop or picked
+	// again there: it steps on from where it is, not to that trade.
 	if r.subbed() {
-		i := min(max(r.subCut+by, r.firstSub()), len(r.sub)-1)
+		i := min(max(r.subCut+by, min(r.firstSub(), r.subCut)), len(r.sub)-1)
 		if i == r.subCut {
 			if by > 0 && r.cut < len(r.full)-1 {
 				a.loadSubSteps()
@@ -897,7 +999,7 @@ func (a *application) replayStep(by int) bool {
 		a.showSub()
 		return true
 	}
-	cut := min(max(r.cut+by, r.firstCut()), len(r.full)-1)
+	cut := min(max(r.cut+by, min(r.firstCut(), r.cut)), len(r.full)-1)
 	if cut == r.cut {
 		return false
 	}
@@ -1033,7 +1135,7 @@ func (a *application) replayButton(t *ui.Theme, k palette) {
 		case r.active:
 			a.exitReplay()
 		default:
-			a.startPicking()
+			a.beginReplay(a.set.ReplayMode, false)
 		}
 	})
 }
@@ -1088,10 +1190,10 @@ func scissors(p *ui.Painter, x, y float32, c mygostyle.Color) {
 // replayTransport is what the replay's bar shows of the chart cl, for the
 // bar to be built again as it changes.
 type replayTransport struct {
-	active, playing, picking, marked, stepping, atStart, atEnd bool
-	step                                                       string
-	speed                                                      float64
-	cl, lead                                                   *cell
+	active, playing, picking, marked, stepping, atStart, atEnd, loop, from bool
+	step, mode                                                             string
+	speed                                                                  float64
+	cl, lead                                                               *cell
 }
 
 func (a *application) replayTransport(cl *cell) replayTransport {
@@ -1099,7 +1201,7 @@ func (a *application) replayTransport(cl *cell) replayTransport {
 	if r.lead != nil { // its bar's buttons are of the replay it follows
 		r = &r.lead.replay
 	}
-	return replayTransport{r.active, r.playing, r.picking, r.pickAt != 0, r.stepping || r.restoring(), r.active && r.atStart(), r.active && r.atEnd(), r.step, a.replayRate(), cl, cl.replay.lead}
+	return replayTransport{r.active, r.playing, r.picking, r.pickAt != 0, r.stepping || r.restoring(), r.active && r.atStart(), r.active && r.atEnd(), r.loops(), r.pickFrom != 0, r.step, a.set.ReplayMode, a.replayRate(), cl, cl.replay.lead}
 }
 
 // phoneReplayBar docks the active chart's replay under a phone's charts:
@@ -1153,12 +1255,12 @@ func (a *application) phoneReplayControls(t *ui.Theme, k palette) {
 		}
 		if r.picking {
 			row(func() {
-				cutIcon(scissorIcon)
-				text(lang.T("点一下 K 线选起点"))
+				a.replayModeButton(t, k, scissorIcon, true).Style(mygostyle.Width(44), mygostyle.Height(44))
+				text(lang.T(r.pickHint(true)))
 				ui.Button(lang.T("取消")).Key("replay-cancel").Label(lang.T("取消选择回放起点")).Style(mygostyle.Height(40), mygostyle.NoShrink(true)).OnClick(func() {
 					a.on(owner, a.cancelPicking)
 				})
-				ui.PrimaryButton(lang.T("开始回放")).Key("replay-start").Label(lang.T("开始回放")).Disabled(r.pickAt == 0).Style(mygostyle.Height(40), mygostyle.NoShrink(true)).OnClick(func() {
+				ui.PrimaryButton(lang.T(r.pickAction())).Key("replay-start").Label(lang.T(r.pickAction())).Disabled(r.pickAt == 0).Style(mygostyle.Height(40), mygostyle.NoShrink(true)).OnClick(func() {
 					a.on(owner, a.cutPicked)
 				})
 			})
@@ -1166,7 +1268,7 @@ func (a *application) phoneReplayControls(t *ui.Theme, k palette) {
 		}
 		busy := r.stepping || r.restoring()
 		steps := func() {
-			button("replay-cut", "切到此处", scissorIcon, false, a.startPicking)
+			a.replayModeButton(t, k, scissorIcon, true).Label(lang.T("切到此处")).Style(mygostyle.Grow(1), mygostyle.MinWidth(40), mygostyle.Height(44))
 			button("replay-back", "退一步", backIcon, r.atStart() || busy, func() {
 				r.playing = false
 				a.replayStep(-1)
@@ -1215,24 +1317,29 @@ func (a *application) replayBar(t *ui.Theme, k palette, width float32) {
 			grip()
 			if r.picking {
 				ui.Icon(scissorIcon).Style(mygostyle.Width(16), mygostyle.Height(16), mygostyle.TextColor(k.accent), mygostyle.Margin(mygostyle.Pad(0, 4, 0, 6).Logical()))
-				said := "点击一根 K 线开始回放"
-				if a.mobile {
-					said = "点一下 K 线选起点"
-				}
-				ui.Text(lang.T(said)).Style(mygostyle.FontSize(13), mygostyle.SingleLine(true), mygostyle.Margin(mygostyle.Pad(0, 8, 0, 0).Logical()))
+				ui.Text(lang.T(r.pickHint(a.mobile))).Style(mygostyle.FontSize(13), mygostyle.SingleLine(true), mygostyle.Margin(mygostyle.Pad(0, 8, 0, 0).Logical()))
+				a.replayModeButton(t, k, chevronIcon, false)
+				a.replayLoopButton(t, k)
 				ui.Button(lang.T("取消")).Key("replay-cancel").Label(lang.T("取消选择回放起点")).OnClick(func() {
 					a.on(owner, a.cancelPicking)
 				})
 				if a.mobile {
-					ui.PrimaryButton(lang.T("开始回放")).Key("replay-start").Label(lang.T("开始回放")).Disabled(r.pickAt == 0).Style(mygostyle.Margin(0, 4)).OnClick(func() {
+					ui.PrimaryButton(lang.T(r.pickAction())).Key("replay-start").Label(lang.T(r.pickAction())).Disabled(r.pickAt == 0).Style(mygostyle.Margin(0, 4)).OnClick(func() {
 						a.on(owner, a.cutPicked)
 					})
 				}
 				return
 			}
-			compact := width < 760
-			tight := width < 540
-			a.replayTextButton(t, k, "replay-cut", "切到此处", "重新选一根K线开始回放", scissorIcon, compact, a.startPicking)
+			compact := width < 780
+			tight := width < 640
+			mode := replayModes[max(slices.IndexFunc(replayModes, func(m replayMode) bool { return m.key == a.set.ReplayMode }), 0)]
+			if tight { // no room for both: the menu, the way last picked among it
+				a.replayModeButton(t, k, mode.icon, true).Style(mygostyle.Width(26))
+			} else {
+				a.replayTextButton(t, k, "replay-cut", mode.button, mode.tip, mode.icon, width < 920, func() { a.beginReplay(mode.key, r.loops()) })
+				a.replayModeButton(t, k, chevronIcon, false)
+				a.replayLoopButton(t, k)
+			}
 			replayDivider(k, compact)
 			busy := r.stepping || r.restoring()
 			a.replayIconButton(t, k, "replay-back", "退一步", withKey(lang.T("退一步"), keyReplayBack.String()), backIcon, r.atStart() || busy, tight).OnClick(func() {

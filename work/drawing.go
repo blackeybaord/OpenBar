@@ -28,7 +28,7 @@ type drawing struct {
 	Color  hexColor // unset, the accent
 	Width  float64
 	Text   string  // a text's, a callout's, an arrow's label
-	Size   float64 // a text's, 0 for 14; an arrow's height, 0 for 18
+	Size   float64 // a text's or a price label's, 0 for 14; an arrow's height, 0 for 18
 	Locked bool    // kept from being moved
 	Hidden bool    `json:",omitzero"` // hidden from the chart by the object tree's eye
 	Behind bool    `json:",omitzero"` // drawn under the candles, sent there by 视觉顺序 (stack.go)
@@ -109,6 +109,7 @@ var drawTools = []drawTool{
 	{"vline", "垂直线", 1, svg("<path d='M8 1.5v4.6M8 9.9v4.6'/><circle cx='8' cy='8' r='1.6'/>")},
 	{"cross", "十字线|画线", 1, svg("<path d='M1.5 8h4.6M9.9 8h4.6M8 1.5v4.6M8 9.9v4.6'/><circle cx='8' cy='8' r='1.6'/>")},
 	{"channel", "平行通道", 3, svg("<path d='M2 9.5 9.5 2M6.5 14 14 6.5'/><path d='M4.5 11.5l7-7' stroke-dasharray='1.4 1.8'/>")},
+	{"pitchfork", "分叉线", 3, svg("<path d='M3.8 12.2 12.5 3.5M5 6.5 9.5 2M9.5 11 14 6.5M5 8.5 7.5 11'/><circle cx='2.8' cy='13.2' r='1.4'/><circle cx='4' cy='7.5' r='1.4'/><circle cx='8.5' cy='12' r='1.4'/>")},
 	{"rect", "矩形", 2, svg("<rect x='2.5' y='4' width='11' height='8' rx='1'/>")},
 	{"rotrect", "旋转矩形", 3, svg("<path d='M2.5 9.5 8.5 3.5l5 5-6 6z'/>")},
 	{"circle", "圆形", 2, svg("<circle cx='8' cy='8' r='5.5'/>")},
@@ -133,6 +134,7 @@ var drawTools = []drawTool{
 	{"arrow_up", "向上箭头", 1, svg("<path d='M8 2.5 13 8h-3v5.5H6V8H3z'/>")},
 	{"arrow_down", "向下箭头", 1, svg("<path d='M8 13.5 13 8h-3V2.5H6V8H3z'/>")},
 	{"callout", "标注", 2, svg("<path d='M3.5 2.5h9a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H8l-3 3v-3H3.5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z'/><path d='M5.5 5.5h5'/>")},
+	{"price_label", "价格标签", 1, svg("<path d='M5.5 2.5h8a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H7l-3.2 3.2'/><path d='M4.5 11.5v-8a1 1 0 0 1 1-1'/><circle cx='2.9' cy='13.2' r='1.3'/>")},
 	{"brush", "画笔", 0, svg("<path d='M13.5 2.5 7.8 8.2'/><path d='M7.2 8.8c-1.6-.3-3 .7-3.1 2.2-.1 1.3-.9 2-1.6 2.5 2.4.5 5.5-.3 5.9-2.8z'/>")},
 	{"path", "路径", manyPoints, svg("<path d='M2.5 13 6 7.5l3.5 3L13.5 3'/><path d='M10.2 3.4l3.3-.4-.4 3.3'/>")},
 }
@@ -389,6 +391,28 @@ func channelOffset(m mapper, d *drawing) float32 {
 	return y2 - (y0 + (y1-y0)*(x2-x0)/(x1-x0))
 }
 
+// forkLines are a pitchfork's lines, its points placed by xy: the median from
+// its first point through the middle of the other two, and one alongside it
+// from each of those, all run on as far as any of them shows in plot.
+func forkLines(xy func(point) (float32, float32), plot ui.Rect, d *drawing) (lines [3][4]float32) {
+	var x, y [3]float32
+	for i := range x {
+		x[i], y[i] = xy(d.Pts[i])
+	}
+	dx, dy := (x[1]+x[2])/2-x[0], (y[1]+y[2])/2-y[0]
+	run := float32(1)
+	if dx != 0 || dy != 0 {
+		for i := range x {
+			_, t := clipLine(x[i], y[i], x[i]+dx, y[i]+dy, plot.X-4, plot.Y-4, plot.X+plot.W+4, plot.Y+plot.H+4, 0, float32(math.Inf(1)))
+			run = max(run, t)
+		}
+	}
+	for i := range lines {
+		lines[i] = [4]float32{x[i], y[i], x[i] + dx*run, y[i] + dy*run}
+	}
+	return lines
+}
+
 // hitTolerance is how near, in DIPs, the pointer must be to a line to take it.
 const hitTolerance = 6
 
@@ -411,7 +435,7 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 		return math.Abs(float64(y-y0)) <= float64(tol) || math.Abs(float64(x-x0)) <= float64(tol)
 	case "avwap":
 		return a.hitAVWAP(m, d, x, y)
-	case "text", "arrow_up", "arrow_down":
+	case "text", "arrow_up", "arrow_down", "price_label":
 		r, ok := a.textBox[d.ID]
 		return ok && x >= r.X && x <= r.X+r.W && y >= r.Y && y <= r.Y+r.H
 	case "brush", "path":
@@ -444,6 +468,13 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 		}
 		yl := ay0 + (ay1-ay0)*(x-ax0)/(ax1-ax0)
 		return y >= min(yl, yl+off) && y <= max(yl, yl+off)
+	case "pitchfork":
+		l := forkLines(m.xy, plot, d)
+		up, down := l[1], l[2]
+		if near(up[0], up[1], down[0], down[1]) || slices.ContainsFunc(l[:], func(s [4]float32) bool { return near(s[0], s[1], s[2], s[3]) }) {
+			return true
+		}
+		return backOn(d) && inPolygon(x, y, [][2]float32{{up[0], up[1]}, {up[2], up[3]}, {down[2], down[3]}, {down[0], down[1]}, {up[0], up[1]}})
 	case "rect":
 		// Inside it where its background shows, else on its edges and
 		// middle line: an empty one lets the chart pan inside it.
@@ -777,6 +808,13 @@ func (a *application) drawDrawingInteraction(p *ui.Painter, plot ui.Rect, m mapp
 		}
 		return false
 	}
+	if a.drag == dragBox {
+		if a.dragPane == m.pane {
+			a.drawBox(p, plot, k)
+		}
+		return false
+	}
+	a.drawGroup(p, plot, m, k)
 	var hov *drawing
 	lit := -1 // the grip under the pointer, or being dragged
 	switch {
@@ -908,6 +946,13 @@ func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, 
 		box := drawArrow(p, d, x0, y0, col)
 		a.textBox[d.ID] = ui.Rect{X: box.X - plot.X, Y: box.Y - plot.Y, W: box.W, H: box.H}
 		return
+	case "price_label": // a callout up and right of its point, saying its price
+		shown, size := *d, float32(textSize(d))
+		shown.Text = formatPrice(d.Pts[0].P, a.drawingDecimals(d, d.Pts[0].P))
+		box := drawCallout(p, &shown, x0, y0, x0+3.5*size, y0-2.5*size, col, a.set.Chart.Background.or(k.bg), k.text)
+		l := min(box.X, x0)
+		a.textBox[d.ID] = ui.Rect{X: l - plot.X, Y: box.Y - plot.Y, W: box.X + box.W - l, H: y0 - box.Y} // down to its point
+		return
 	case "brush":
 		l := liner{p: p, w: w, c: col}
 		if style != lineSolid { // dashes along a freehand stroke, segment by segment
@@ -950,6 +995,18 @@ func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, 
 		strokeLine(p, ax0, ay0+off, ax1, ay1+off, w, col, style)
 		if midOn(d) {
 			strokeLine(p, ax0, ay0+off/2, ax1, ay1+off/2, 1, col.Alpha(0.5), lineDashed)
+		}
+	case "pitchfork":
+		l := forkLines(at, plot, d)
+		up, down := l[1], l[2]
+		if backOn(d) {
+			var band ui.Path
+			band.MoveTo(up[0], up[1]).LineTo(up[2], up[3]).LineTo(down[2], down[3]).LineTo(down[0], down[1]).Close()
+			p.FillPath(&band, backColor(d, col))
+		}
+		strokeLine(p, up[0], up[1], down[0], down[1], w, col, style)
+		for _, s := range l {
+			strokeLine(p, s[0], s[1], s[2], s[3], w, col, style)
 		}
 	case "rect":
 		l, r := spanX(d, left, right, x0, x1)

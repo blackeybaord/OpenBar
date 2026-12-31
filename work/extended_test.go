@@ -145,9 +145,9 @@ func axisHas(tt *ui.Tester, a *application, col s.Color) bool {
 }
 
 // In the regular session a US stock's detail says the market is open, not that
-// its prices are live (#258); the top bar still tells of the feed. Outside the
-// session, while reconnecting and for a market that never closes, the detail
-// says how the prices come, as before.
+// its prices are live (#258), and a coin's always does (#303); the top bar still
+// tells of the feed. Outside the session and while reconnecting, the detail says
+// how the prices come.
 func TestDetailSaysMarketOpen(t *testing.T) {
 	lang.Set("en")
 	t.Cleanup(func() { lang.Set("") })
@@ -163,7 +163,7 @@ func TestDetailSaysMarketOpen(t *testing.T) {
 		{"night", "US:SPY", noon.Add(12 * time.Hour), live, "Live", 2},
 		{"Christmas", "US:SPY", noon.AddDate(0, 0, -4), live, "Live", 2},
 		{"reconnecting", "US:SPY", noon, reconnecting, "Reconnecting", 0},
-		{"crypto", "BTCUSDT", noon, live, "Live", 2},
+		{"crypto", "BTCUSDT", noon, live, "Market open", 1},
 	} {
 		a := yahooApp(c.sym, "15m", 900_000)
 		a.spawn = func(func()) {}
