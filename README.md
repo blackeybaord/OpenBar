@@ -85,6 +85,7 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 - **US stocks & logos**: Full Nasdaq ticker list refreshes weekly from `www.nasdaqtrader.com` into local cache; company icons load once from Financial Modeling Prep public logos; crypto icons cache locally from Binance public assets.
 - **A-share Auto and Hong Kong failover**: Eastmoney `push2` quotes and `push2his` candles have independent cooldowns. When Eastmoney fails or enters cooldown, Tencent (`web.ifzq.gtimg.cn`, `ifzq.gtimg.cn`, and `qt.gtimg.cn`) supplies candles, live polling, quotes, and symbol metadata. OpenBar retries Eastmoney after cooldown.
 - **A-share source**: Choose Auto, Eastmoney, Tencent Finance, or TDX in the single dropdown under **Settings › Data source**. **Confirm** applies and saves the source for all A-share charts, live candles, and quotes. **Cancel** keeps the previous source. Manual modes report failures without switching providers. Auto uses Eastmoney first, then Tencent, with optional TDX minute history. Hong Kong always uses automatic Eastmoney and Tencent routing.
+- **US stock source**: Under **Settings › Data source**, choose Auto (Yahoo first, Sina for a while when it fails) or Sina Finance (always Sina, with no proxy needed in mainland China). It applies to the charts and quotes of `US:` stocks only.
 - **A-share adjustment**: The chart toolbar has one adjustment dropdown. Changes apply and save immediately. Eastmoney and Tencent support forward, backward, and unadjusted daily, weekly, and monthly stock candles, with forward adjustment as the default. Intraday candles, indices, and TDX show a disabled unadjusted dropdown and preserve your adjustment preference. Quotes, market changes, and trading prices remain unadjusted. Switching adjustment does not convert existing drawings.
 - **TDX**: Minute, hour, day, week, month, and custom intervals use unadjusted prices. The optional Auto history supplement has one 5-second total budget. Failures preserve received HTTP bars and report an error only when no bars remain. Caller cancellation is propagated. TDX uses direct TCP, does not support HTTP proxies, and does not reuse connections between calls. Manual TDX polls every 15 seconds. HTTP and Auto poll every 5 seconds. Closed markets use 12 times the polling interval. Hong Kong-only watches keep the HTTP polling defaults.
 - **China futures**: OpenBar logs in to Shinnytech's market data with your free [Shinnytech account](https://www.shinnytech.com/register-intro/) (Settings › Data source), as their TqSdk does. `SHFE:au` follows the main contract as it rolls over (`KQ.m@SHFE.au`); `SHFE:au2606` is that month. The password is kept in the system's credential store (macOS Keychain, Windows DPAPI or Linux's Secret Service), or in `settings.json` where there is none.
@@ -113,7 +114,7 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 - **Resizable watchlist & symbol details panel**: Defaults to 380px with drag resizing (280–640px), dockable on the right, multi-column below the chart, or hidden. Includes 4-column click sorting (Symbol / Last price / Change / Change %), thousands commas, remove with <kbd>Delete</kbd> after clicking a row or from the right-click menu (nothing covers the numbers on hover), 22px asset badges, CME/CN/HK badges, delayed `D` indicators, and a collapsible bottom symbol details card.
 - **5-color flags, custom watchlists & global search**: Flag rows in red, blue, green, orange, or purple and filter from the header. Copy the default list or create multiple custom watchlists with named sections and drag reordering, step through symbols with <kbd>Space</kbd>/<kbd>↓</kbd> and <kbd>Shift+Space</kbd>/<kbd>↑</kbd>, or press <kbd>⌘K</kbd> (or type letters on the chart) to open global symbol search.
 - **Watchlist technical screener** (<kbd>Alt+S</kbd> or Tools menu): Scans every symbol in the active watchlist in parallel on the chosen timeframe, computing Wilder RSI(14), MACD(12,26,9) histogram and recent crossover, EMA(20/50) trend, relative volume (RVOL), Bollinger(20,2) %B, and a composite Buy/Sell rating, with filtering, column sorting, and one-click chart switching.
-- **Live crypto L2 order book** (<kbd>Alt+D</kbd> or Tools menu): Opens a real-time L2 depth sidebar and cumulative depth curve for Binance Spot, Binance USD-M Perpetuals, Bybit Spot, Bybit Linear Perpetuals, Gate Spot, and Gate USDT Perpetuals. Shows spread, bid/ask imbalance ratio, and creates a price alert when you click any book price level.
+- **Live crypto L2 order book** (<kbd>Alt+D</kbd> or Tools menu): Opens a real-time L2 depth sidebar and cumulative depth curve for Binance Spot, Binance USD-M Perpetuals, Bybit Spot, Bybit Linear Perpetuals, Gate Spot, and Gate USDT Perpetuals. Shows spread, bid/ask imbalance ratio, and creates a price alert when you click any book price level. Click **Estimate execution…** to compare hypothetical immediate buy/sell fills for a base-asset quantity against a frozen snapshot of the received levels. It reports VWAP, costs versus mid and best quote, and insufficient visible depth; fees, latency and exchange order constraints are excluded.
 
 ### 3. 39 Built-in Indicators & Strategies, Pine Script v5/v6 & Strategy Backtesting
 - **39 built-ins aligned to TradingView formulas**: 8 native Go indicators (MA, EMA, BOLL, MACD, RSI, KDJ, VOL, and Visible Range Volume Profile **VPVR** with POC, 70% Value Area VAH/VAL, up/down volume split, and price-axis tags) plus 31 embedded Pine scripts covering moving averages, channels, trend, oscillators, volatility, volume, patterns (**Smart Money Concepts SMC**, **Candlestick Patterns**, **RSI Divergence**, **Linear Regression Channel** with R²), and 3 built-in strategies. Stack multiple instances and save or append reusable templates.
@@ -170,7 +171,7 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## OpenBar vs. TradingView Desktop
 
-| Criterion | OpenBar (v0.20.17) | TradingView Desktop (Free tier) |
+| Criterion | OpenBar (v0.20.18) | TradingView Desktop (Free tier) |
 |---|---|---|
 | **Runtime & package size** | Native Go + MyGo binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP) | Electron / Chromium wrapper with larger footprint |
 | **Account & pricing** | MIT open-source, free, no login or API key for charting, no ads | Account required; paid plans unlock core charting limits |
@@ -202,13 +203,13 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## Download & Quick Start
 
-Download `v0.20.17` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
+Download `v0.20.18` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
 
-- **macOS 13+**: Download `OpenBar-v0.20.17-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.17-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
-- **Android 8+ (64-bit, beta)**: Download `OpenBar-v0.20.17-android-arm64.apk` and install it. It does not update itself: install a new version over the old one, and your settings and data stay.
-- **iPhone / iPad (iOS 17+, beta)**: `OpenBar-v0.20.17-ios-unsigned.ipa` is not signed, so it does not install by itself: sign and install it with your own Apple account through a tool such as AltStore or Sideloadly. A free account's signature lasts 7 days, then it has to be signed again. It does not update itself.
-- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.17-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
-- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.17-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.17-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
+- **macOS 13+**: Download `OpenBar-v0.20.18-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.18-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
+- **Android 8+ (64-bit, beta)**: Download `OpenBar-v0.20.18-android-arm64.apk` and install it. Versions after 0.20.18 update under **Settings › About**: OpenBar downloads the new APK, checks its SHA-256 and opens the system's installer (Android asks once to let OpenBar install apps). Update 0.20.18 and older by installing the new version over it. Your settings and data stay either way.
+- **iPhone / iPad (iOS 17+, beta)**: `OpenBar-v0.20.18-ios-unsigned.ipa` is not signed, so it does not install by itself: sign and install it with your own Apple account through a tool such as AltStore or Sideloadly. A free account's signature lasts 7 days, then it has to be signed again. It does not update itself.
+- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.18-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
+- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.18-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.18-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
 - **Language & self-updates**: Follows OS locale automatically (English, Simplified or Traditional Chinese; switchable under **Settings › Appearance › Language**, which also has Spanish and right-to-left Arabic in beta: what is not translated yet shows in English). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### MetaTrader 5
@@ -240,7 +241,22 @@ A line is a minute: when it opened (Unix ms), open, high, low, close, volume, ol
 1793629800000,25811.25,25816.5,25809,25814.75,412
 ```
 
-Search `NQ` or `HIST` and pick `HIST:NQ`. Days run from 18:00 in New York, as the CME's do, for every market in the folder. Apart from the download above, which adds its minutes to the month's `.csv`, OpenBar only reads these files; make sure your source lets you use its data this way.
+Search `NQ` or `HIST` and pick `HIST:NQ`. Without metadata, days still run from 18:00 in New York, as the CME's do. Apart from the download above, which adds its minutes to the month's `.csv`, OpenBar only reads these files; make sure your source lets you use its data this way.
+
+For a market with a continuous daytime session, add an optional `history/<market>/instrument.json` beside its CSV files. For example, `history/NIFTY/instrument.json`:
+
+```json
+{
+  "version": 1,
+  "timezone": "Asia/Kolkata",
+  "session_open": "09:15",
+  "session_close": "15:30",
+  "currency": "INR",
+  "tick": 0.05
+}
+```
+
+Use the IANA timezone and local HH:MM times; close is exclusive and must be later than open on the same day. The minute timestamps remain UTC Unix milliseconds. Every minute must fall inside the declared session; invalid metadata or out-of-session rows fail rather than silently use CME buckets. Hours aggregate from session open (the final bar can be shorter); days, weeks and months use the local trading date. Replay closes intraday and daily bars no later than the declared close, and chart day lines/Pine exchange clock use the same metadata. Edit metadata while OpenBar is closed, then reopen. This version does not infer holidays, half-days, split/overnight sessions, contract multipliers or corporate actions, and it does not supply market data.
 
 ### Build from Source
 
@@ -324,6 +340,7 @@ The remaining 31 built-ins (28 indicators and 3 strategies) are written in Pine 
 Place `.pine` files in `%APPDATA%\OpenBar\indicators` (Windows), `~/Library/Application Support/OpenBar/indicators` (macOS), or `~/.config/OpenBar/indicators` (Linux). OpenBar watches the directory every 1.5s, writes parse/runtime diagnostics into `_status.json`, and ships an agent-friendly `README.md` inside the folder.
 
 - **Supported**: `indicator`/`study`, `strategy()` (`strategy.entry`, `strategy.close`, `strategy.close_all`, `strategy.exit`, `strategy.cancel`, `strategy.cancel_all`, sizing/commission/slippage/pyramiding with per-entry-ID lots, `strategy.*` metrics), `input.*`, `var`, `:=`, `if`/`for`/`while`/`switch`, user functions, user-defined types (`type`) and methods (`method`), `enum` and `input.enum`, `x[n]`, `ta.*`, `math.*`, `color.*`, `plot`, `hline`, `fill`, `bgcolor`, `plotshape`, `plotchar`, `plotarrow`, `array.*` (string arrays, `array.join` included), every `str.*` function, `map.*`, `matrix.*`, `label`, `line`, `box` (`new`, `delete`, `copy`, `get_*`, `set_*`, styles, extend, arrows, `max_*_count`), `linefill`, `chart.point`, and `request.security` on the chart's own symbol at any interval and on other symbols (`BINANCE:ETHUSDT`, `TVC:DXY`, `US:SPY`…), loaded in the background and aligned by bar close so history never repaints (lookahead, gaps, tuples and Heikin-Ashi included). Scripts import from the clipboard or from a raw URL / GitHub Gist link, and the editor copies a script's code to share.
+- **Strategy Sharpe ratio**: `strategy(..., risk_free_rate=2.5)` uses an explicit annual risk-free percentage (including negative and zero values). OpenBar keeps its historical default of 0% when omitted and subtracts the annual rate divided by the estimated bars per year from the mean of per-bar equity returns; the ratio remains annualized. This differs from TradingView's default of 2% and monthly-return metric, so values need not match. As in other scalar declarations, the compiler represents constant-folded Boolean expressions numerically; use a numeric constant for the rate.
 - **Not yet supported**: `import`/libraries. The full, generated list is in [docs/pine-compatibility.md](docs/pine-compatibility.md).
 
 ---

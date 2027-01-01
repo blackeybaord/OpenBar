@@ -295,20 +295,46 @@ func (a *application) clearIndicators() {
 	a.deleteIndicator(ids...)
 }
 
+type trashMenuState struct {
+	clearable, locked, indicators int
+	clearLocked                   bool
+}
+
+func (a *application) trashState() trashMenuState {
+	ds := a.clearable()
+	return trashMenuState{ds, len(a.set.Drawings[a.symbol]) - ds, len(a.indicators), a.set.ClearLocked}
+}
+
 // trashMenu is the bin's: what to remove from the chart.
-func (a *application) trashMenu(m *ui.Menu) {
-	ds, inds := a.clearable(), len(a.indicators)
-	m.Item(lang.F("删除画线（%d）", ds)).ID("drawings").Disabled(ds == 0).OnClick(a.clearDrawings)
-	m.Item(lang.F("删除指标（%d）", inds)).ID("indicators").Disabled(inds == 0).OnClick(a.clearIndicators)
-	m.Item(lang.F("删除画线（%d）和指标（%d）", ds, inds)).ID("both").Disabled(ds == 0 || inds == 0).OnClick(func() {
-		a.clearDrawings()
-		a.clearIndicators()
-	})
-	m.Separator()
-	m.Item(lang.T("总是删除锁定的画线")).ID("locked").Checked(a.set.ClearLocked).OnClick(func() {
-		a.set.ClearLocked = !a.set.ClearLocked
-		a.save()
-	})
+func (a *application) trashMenu(read func() trashMenuState) func(m *ui.Menu) {
+	w := a.chartWindow
+	onClick := func(fn func()) func() {
+		return func() { a.in(w, func() { a.on(a.activeCell(), fn) }) }
+	}
+	return func(m *ui.Menu) {
+		state := read()
+		ds, inds := state.clearable, state.indicators
+		drawings := lang.F("删除画线（%d）", ds)
+		both := lang.F("删除画线（%d）和指标（%d）", ds, inds)
+		if state.locked > 0 {
+			drawings = lang.F("删除画线（%d 可删除，%d 已锁定）", ds, state.locked)
+			both = lang.F("删除画线（%d 可删除，%d 已锁定）和指标（%d）", ds, state.locked, inds)
+		}
+		m.Item(drawings).ID("drawings").Disabled(ds == 0).OnClick(onClick(a.clearDrawings))
+		m.Item(lang.F("删除指标（%d）", inds)).ID("indicators").Disabled(inds == 0).OnClick(onClick(a.clearIndicators))
+		m.Item(both).ID("both").Disabled(ds == 0 || inds == 0).OnClick(onClick(func() {
+			a.clearDrawings()
+			a.clearIndicators()
+		}))
+		m.Separator()
+		if state.locked > 0 {
+			m.Item(lang.T("勾选下方选项可删除锁定画线")).ID("locked-hint").Disabled(true)
+		}
+		m.Item(lang.T("总是删除锁定的画线")).ID("locked").Checked(state.clearLocked).OnClick(onClick(func() {
+			a.set.ClearLocked = !a.set.ClearLocked
+			a.save()
+		}))
+	}
 }
 
 // duplicate adds a copy of src, unlocked, three bars right of it and 16
@@ -321,6 +347,9 @@ func (a *application) duplicate(src drawing) (drawing, bool) {
 	d := cloneDrawing(src)
 	d.ID, d.Locked = a.newID(), false
 	d.Pts = m.move(src.Pts, 3, 16)
+	if d.OnlyOn != "" {
+		d.OnlyOn = a.currentInterval() // the copy shows where it is made
+	}
 	if d.Kind == "avwap" {
 		clampAVWAPAnchor(&d, m.bars)
 	}
@@ -782,7 +811,8 @@ func (a *application) toolControls(t *ui.Theme, k palette) {
 		toolButton(t, k, "tool-tree", "对象树", layersIcon, a.treeOpen).Tooltip(a.tip(lang.T("对象树：图上的指标、画线和警报"), cmdTree)).OnClick(func() {
 			a.openTree()
 		})
-		toolButton(t, k, "tool-trash", "删除画线或指标", trashIcon, false).PopoverMenuButton(a.menu(a.trashMenu), ui.PopoverMenuButtonOptions{
+		trash := modelValue(a, a.trashState)
+		toolButton(t, k, "tool-trash", "删除画线或指标", trashIcon, false).PopoverMenuButton(a.menu(a.trashMenu(trash.Get)), ui.PopoverMenuButtonOptions{
 			Placement: ui.Placement{Side: ui.SideRight, Align: s.End},
 		})
 	})

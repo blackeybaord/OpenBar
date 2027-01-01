@@ -1,11 +1,12 @@
 {
   "name": "OpenBar",
   "identifier": "dev.margbug.candle",
-  "version": "0.20.17",
+  "version": "0.20.18",
   "out": "../outputs",
   "icon": "assets/icon-macos.png",
   "resources": ["../LICENSE", "../licenses"],
   "android": {
+    "permissions": ["REQUEST_INSTALL_PACKAGES"],
     "adaptiveIcon": {
       "foreground": "assets/icon-android.png",
       "background": "#25b981"

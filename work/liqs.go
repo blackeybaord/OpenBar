@@ -99,13 +99,13 @@ func (a *application) syncLiqs() {
 			continue
 		}
 		ctx, stop := context.WithCancel(context.Background())
-		f := &liqFeed{sym: sym, stop: stop, since: time.Now().UnixMilli(), seen: map[string]bool{}}
+		f := &liqFeed{sym: sym, stop: stop, since: a.liqNow().UnixMilli(), seen: map[string]bool{}}
 		a.liqs[sym] = f
 		a.spawn(func() {
 			for pause := time.Second; ; pause = min(pause*2, time.Minute) {
 				began := time.Now()
 				src.StreamForceOrders(ctx, sym, func(o market.ForceOrder) {
-					at := time.Now()
+					at := a.liqNow()
 					a.postStream(sym, nil, func() {
 						if a.liqs[sym] == f {
 							a.addLiq(f, o, at)
@@ -250,7 +250,7 @@ func (l liqKind) legend(a *application, k palette) []ui.Span {
 	if f == nil {
 		return nil
 	}
-	now := time.Now().UnixMilli()
+	now := a.liqNow().UnixMilli()
 	var out []ui.Span
 	for _, w := range liqWindows {
 		p := liqPace(f, w.ms, now)

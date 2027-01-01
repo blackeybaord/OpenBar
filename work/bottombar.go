@@ -151,16 +151,27 @@ func (a *application) seekPending() {
 	bars, _ := a.displayBars()
 	if a.loading || len(bars) == 0 || a.plotW <= 0 {
 		if a.err != "" {
-			a.pendingFit, a.gotoAt = "", 0
+			a.pendingFit, a.gotoAt, a.leftAt = "", 0, 0
 		}
 		return
 	}
 	if p, ok := rangeOf(a.pendingFit); ok {
-		a.pendingFit = ""
+		a.pendingFit, a.leftAt = "", 0
 		a.fitRange(p)
 	}
 	if a.gotoAt != 0 {
+		a.leftAt = 0
 		a.seekDate()
+	} else if a.leftAt != 0 {
+		if a.leftAt < bars[0].T && !a.atStart {
+			a.centerOn(0) // load older pages as for Go to Date
+			return
+		}
+		left := max(indexAt(bars, a.leftAt, a.intervalMs()), 0)
+		a.view.offset += left - a.view.index(0, a.plotW, len(bars))
+		a.clampView(&a.view, a.plotW, len(bars))
+		a.leftAt = 0
+		a.syncTime()
 	}
 }
 

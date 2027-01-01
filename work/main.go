@@ -47,7 +47,7 @@ func main() {
 	a.postModel = mygo.App.WhenReady
 	a.applyProxy()
 	a.east.MinuteHistory = true
-	a.upd = myGoUpdates()
+	a.upd = platformUpdates()
 	a.icons.dir = iconDir()
 	a.notifyDesktop = func(title, body string) {
 		mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body}).Show()

@@ -478,6 +478,8 @@ var es = map[string]string{
 	"永续":             "Perpetuo",
 	"深交所":            "SZSE",
 	"深色":             "Oscuro",
+	"切换到浅色主题":        "Cambiar al tema claro",
+	"切换到深色主题":        "Cambiar al tema oscuro",
 	"港交所":            "HKEX",
 	"焦炭":             "Coque",
 	"玉米":             "Maíz",
@@ -2331,7 +2333,7 @@ var es = map[string]string{
 	"当前品种杠杆 %s（%s）":                                                     "Apalancamiento para este símbolo %s (%s)",
 	"当前订单（含保护单）":                                                        "Órdenes abiertas incluyendo protección",
 	"搜索交易对、期货、美股":                                                       "Buscar pares, futuros, acciones estadounidenses",
-	"正 Gamma · 波动被压制":                                                   "Gamma positiva · movimientos amortiguados",
+	"估算净 Gamma 为正":                                                      "Gamma neta estimada positiva",
 	"正在加载财经日历…":                                                         "Cargando el calendario económico…",
 	"澳元/日元":                                                             "Dólar australiano / Yen japonés",
 	"真实持仓 %s · %s · 盈亏 %s":                                              "Posición real %s · %s · PnL %s",
@@ -2363,7 +2365,7 @@ var es = map[string]string{
 	"按市价平掉真实持仓":                                                         "Cerrar la posición real a mercado",
 	"第一行不能缩进":                                                           "La primera línea no puede tener sangría",
 	"策略自动交易已全部停止":                                                       "Se detuvo todo el trading automático de estrategias",
-	"负 Gamma · 波动被放大":                                                   "Gamma negativa · movimientos amplificados",
+	"估算净 Gamma 为负":                                                      "Gamma neta estimada negativa",
 	"重新打开 OpenBar 后生效":                                                  "Entra en vigor cuando se vuelve a abrir OpenBar",
 	"%s 的参数 %s 要是真假值":                                                   "El argumento de %s %s debe ser booleano",
 	"Webhook 记录保存失败：%s":                                                 "No se pudo guardar el historial del webhook: %s",
@@ -3155,4 +3157,8 @@ var es = map[string]string{
 	"已结束，没有夜盘报价": "Finalizado; sin cotizaciones nocturnas",
 
 	"Pine Script 里没有 ;，这可能是别的平台的脚本（如 AmiBroker 的 AFL、MQL）": "Pine Script no usa ;. Puede ser un script de otra plataforma, como AFL de AmiBroker o MQL",
+
+	"删除画线（%d 可删除，%d 已锁定）":        "Eliminar dibujos (%d eliminables, %d bloqueados)",
+	"删除画线（%d 可删除，%d 已锁定）和指标（%d）": "Eliminar dibujos (%d eliminables, %d bloqueados) e indicadores (%d)",
+	"勾选下方选项可删除锁定画线":              "Marca la opción de abajo para eliminar los dibujos bloqueados",
 }

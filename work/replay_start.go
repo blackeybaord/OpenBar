@@ -88,7 +88,7 @@ func (a *application) readGoto(s string) (int64, bool) {
 	for _, l := range gotoLayouts {
 		if t, err := time.ParseInLocation(l, s, a.set.Chart.loc()); err == nil {
 			if a.gotoReplay != nil && a.intervalMs() >= dayMs {
-				t = t.AddDate(0, 0, 1).Add(-time.Millisecond)
+				t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, t.Location()).Add(-time.Millisecond)
 			}
 			return t.UnixMilli(), true
 		}

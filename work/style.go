@@ -81,7 +81,10 @@ type style struct {
 	RightBars               float64 // room right of the newest bar, in bars
 	// LockEdges keeps scrolling and zooming within the first and last bars:
 	// see view.lock.
-	LockEdges bool `json:",omitempty"`
+	LockEdges    bool `json:",omitempty"`
+	KeepLeftTime bool `json:",omitempty"`
+	// DrawOnlyCreationInterval restricts new drawings to the chart's bar size.
+	DrawOnlyCreationInterval bool `json:",omitempty"`
 	// Watchlist is where the search and the watchlist go: "" in a column
 	// right of the charts, "bottom" in a band under them WatchH high,
 	// "window" in one of its own, "hidden" nowhere.

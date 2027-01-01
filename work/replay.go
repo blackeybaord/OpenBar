@@ -102,7 +102,8 @@ type replayPending struct {
 	// other is that the bars are another market's: they form none of the
 	// chart's, which shows its own that had closed by then, and the one
 	// after as far as its own bars of that size make it (ownForming).
-	other bool
+	other          bool
+	historySession market.Instrument // explicit session, when carrying a local history replay
 }
 
 // forOther is p for a chart of another market.
@@ -117,15 +118,16 @@ func (p *replayPending) forOther() *replayPending {
 type replayMoment struct {
 	open, at int64
 	step     string
+	strict   bool // explicitly session-aware history clock
 }
 
 func (p *replayPending) moment() replayMoment {
 	i := firstBarAt(p.bars, p.at) - 1
 	if i < 0 { // a time, of no bar
-		return replayMoment{open: p.at, at: p.at}
+		return replayMoment{open: p.at, at: p.at, strict: p.historySession.Loc != nil}
 	}
 	open := p.bars[i].T
-	return replayMoment{open, closedAt(open, p.step, p.at), p.step}
+	return replayMoment{open: open, at: historyClosedAt(p.historySession, open, p.step, p.at), step: p.step, strict: p.historySession.Loc != nil}
 }
 
 // replayMoment is where the chart's replay, or the one it follows, has got to.
@@ -142,7 +144,9 @@ func (a *application) replayMoment() (m replayMoment) {
 	if r.subbed() {
 		m.step = r.step
 	}
-	m.at = closedAt(m.open, m.step, a.replayEndAt())
+	in := a.replayHistorySession(a.symbol)
+	m.strict = in.Loc != nil
+	m.at = historyClosedAt(in, m.open, m.step, a.replayEndAt())
 	return m
 }
 
@@ -161,7 +165,7 @@ func (a *application) nextStep() (int64, bool) {
 	if i+1 < len(bars) {
 		next = bars[i+1].T
 	}
-	return closedAt(bars[i].T, iv, next), true
+	return historyClosedAt(a.replayHistorySession(a.symbol), bars[i].T, iv, next), true
 }
 
 // closedAt is when a bar of iv opening at t closed, the one after it opening
@@ -172,6 +176,36 @@ func closedAt(t int64, iv string, next int64) int64 {
 		return min(next, t+s.ms)
 	}
 	return next
+}
+
+// historyClosedAt clips intraday and single-session daily bars at the
+// declared close (the last hourly candle of NSE lasts only 15 minutes).
+// Longer calendar bars have no holiday schedule; keep the existing rule.
+func historyClosedAt(in market.Instrument, t int64, iv string, next int64) int64 {
+	end := closedAt(t, iv, next)
+	if in.Loc != nil {
+		if p, ok := market.ParseInterval(iv); ok && (p.Intraday() || (p.Unit == 'd' && p.N == 1)) {
+			if close, ok := in.HistorySessionClose(t); ok {
+				end = min(end, close)
+			}
+		}
+	}
+	return end
+}
+
+func (a *application) replayHistorySession(sym string) market.Instrument {
+	if market.IsHistory(sym) {
+		in, _ := a.instrumentOf(sym)
+		return in
+	}
+	return market.Instrument{}
+}
+
+func (m replayMoment) closedFor(in market.Instrument, b market.Bar, next int64, iv string) bool {
+	if m.strict || in.Loc != nil {
+		return historyClosedAt(in, b.T, iv, next) <= m.at
+	}
+	return m.closed(b, next, iv)
 }
 
 // closed is whether another market's bar b of iv, the one after it opening at
@@ -185,10 +219,11 @@ func (m replayMoment) closed(b market.Bar, next int64, iv string) bool {
 	return closedAt(b.T, iv, next) <= m.at
 }
 
-// replayed is another market's bars of iv up to the replay's time.
-func (a *application) replayed(bars []market.Bar, iv string) []market.Bar {
+// replayedFor is another market's bars of iv up to the replay's time.
+func (a *application) replayedFor(sym string, bars []market.Bar, iv string) []market.Bar {
 	m, n, next := a.replayMoment(), len(bars), int64(math.MaxInt64)
-	for n > 0 && !m.closed(bars[n-1], next, iv) {
+	in := a.replayHistorySession(sym)
+	for n > 0 && !m.closedFor(in, bars[n-1], next, iv) {
 		n--
 		next = bars[n].T
 	}
@@ -198,7 +233,7 @@ func (a *application) replayed(bars []market.Bar, iv string) []market.Bar {
 // barEnd is when what the chart tells of its bar opening at t ends: as the
 // bar closes, or where a replay stepping by smaller ones has got to in it.
 func (a *application) barEnd(t int64) int64 {
-	end := t + a.intervalMs()
+	end := historyClosedAt(a.replayHistorySession(a.symbol), t, a.interval, t+a.intervalMs())
 	if a.replay.active {
 		end = min(end, a.replayMoment().at)
 	}
@@ -208,7 +243,7 @@ func (a *application) barEnd(t int64) int64 {
 // replayForming is whether the chart's bar opening at t is still forming in a
 // replay: its trades, kept by the whole bar, tell what is to come.
 func (a *application) replayForming(t int64) bool {
-	return a.replay.subbed() && a.barEnd(t) < t+a.intervalMs()
+	return a.replay.subbed() && a.barEnd(t) < historyClosedAt(a.replayHistorySession(a.symbol), t, a.interval, t+a.intervalMs())
 }
 
 // monthMs is the shortest a month's bar is.
@@ -405,7 +440,10 @@ func (a *application) replayPoint() *replayPending {
 	if r.pending != nil {
 		return r.pending
 	}
-	p := &replayPending{at: a.replayEndAt(), bars: r.full, step: a.interval}
+	p := &replayPending{at: a.replayEndAt(), bars: r.full, step: a.interval, historySession: a.replayHistorySession(a.symbol)}
+	if p.historySession.Loc != nil {
+		p.at = a.replayMoment().at
+	}
 	if r.subbed() { // the chart's bars up to the smaller ones
 		first := sort.Search(len(r.full), func(i int) bool { return r.full[i].T >= r.sub[0].T })
 		p.bars, p.step = append(slices.Clone(r.full[:first]), r.sub...), r.step
@@ -587,7 +625,7 @@ func (a *application) restoreReplay() {
 		switch {
 		case p.other:
 			j, m := i, p.moment()
-			for i >= 0 && !m.closed(r.full[i], next, a.interval) {
+			for i >= 0 && !m.closedFor(a.replayHistorySession(a.symbol), r.full[i], next, a.interval) {
 				next = r.full[i].T
 				i--
 			}

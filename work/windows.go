@@ -533,7 +533,9 @@ func (a *application) renderPanel(p *panelWindow) {
 			ui.DynamicOn(c.TitleBar().Get, func(bar ui.TitleBar) {
 				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(max(bar.Height, tabBarHeight)), mygostyle.NoShrink(true), mygostyle.Padding(0, bar.Right, 0, max(bar.Left+10, 16)), mygostyle.Align(mygostyle.Center)).DragWindow().Children(func() {
 					title := "自选列表"
-					if p.kind == "screener" {
+					if p.kind == "price" {
+						title = "最新价"
+					} else if p.kind == "screener" {
 						title = "技术扫描器"
 					}
 					ui.Text(lang.T(title)).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600))
@@ -542,6 +544,11 @@ func (a *application) renderPanel(p *panelWindow) {
 		})
 		sk.region(func(t *ui.Theme, k palette) {
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
+				if p.kind == "price" {
+					ui.Shortcut(0, ui.KeyEscape, func() { a.post(p.os.Destroy) })
+					a.priceScreen(k)
+					return
+				}
 				if p.kind == "screener" {
 					a.screenerBody(t, k)
 					return

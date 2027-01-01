@@ -49,6 +49,8 @@ const (
 type application struct {
 	bin       market.Binance
 	yahoo     market.Yahoo      // CME futures and US stocks
+	sina      market.Backup     // US stocks, when usSource says
+	usSource  market.USSource   // the one in use; set.USSource may be unconfirmed
 	tv        market.TVScan     // the market map's boards and logos
 	east      market.Eastmoney  // the search by Chinese names
 	oanda     market.Oanda      // OANDA's account: forex, metals and CFDs
@@ -70,6 +72,8 @@ type application struct {
 	// while it is not, the chart says so and saving is tried again.
 	saveErr   string
 	saveRetry bool
+
+	historyInstruments map[string]market.Instrument // per app session, keyed by history directory and symbol
 
 	// The windows of charts, the main one first, the one last used and the
 	// one being built, drawn or handled; cell is that one's chart. See
@@ -210,6 +214,7 @@ type application struct {
 	// liqsOf is where a perpetual's liquidations come from, as derivsOf; liqs
 	// are those followed, by market.
 	liqsOf func(sym string) (liqSource, bool)
+	liqNow func() time.Time // receipt and legend clock; the tests pin it
 	liqs   map[string]*liqFeed
 	// booksOf is where a market's whole order book streams from: false for
 	// one without, whose panel polls. A field, for the tests.
@@ -254,6 +259,7 @@ type application struct {
 	scr        screenerState
 	mkt        mktState
 	ob         orderBookState
+	execution  executionState
 	gex        gexState
 
 	// A template or a workspace being named, to keep.
@@ -289,6 +295,7 @@ type application struct {
 	oandaBefore      oandaSettings // the OANDA account as the settings opened, for 取消
 	beforeTq         [2]string
 	ashareBefore     market.AShareSource
+	usSourceBefore   market.USSource
 	twelveBefore     twelveSettings // the Twelve Data account as the settings opened, for 取消
 	twelveCheck      twelveCheck
 	beforeAPI        bool
@@ -420,12 +427,13 @@ type application struct {
 
 func newApplication(set settings, file string, bin market.Binance, post func(func())) *application {
 	set.AShareSource = set.AShareSource.Normalized()
+	set.USSource = set.USSource.Normalized()
 	set.Adjustment = set.Adjustment.Normalized()
 	set.Tabs = tabsOf(set) // settings from before the tabs have the one chart area
 	tq := &market.TqSdk{HTTP: bin.HTTP}
 	tq.SetLogin(set.TqUser, set.TqPass)
 	a := &application{
-		bin: bin, yahoo: market.NewYahoo(bin.HTTP), east: market.Eastmoney{HTTP: bin.HTTP, AShareSource: set.AShareSource, Adjustment: set.Adjustment}, tv: market.TVScan{HTTP: bin.HTTP},
+		bin: bin, yahoo: market.NewYahoo(bin.HTTP), sina: market.NewBackup(bin.HTTP), usSource: set.USSource, east: market.Eastmoney{HTTP: bin.HTTP, AShareSource: set.AShareSource, Adjustment: set.Adjustment}, tv: market.TVScan{HTTP: bin.HTTP},
 		oanda:  market.Oanda{HTTP: bin.HTTP, Token: set.Oanda.Token, Account: set.Oanda.Account, Live: set.Oanda.Live},
 		bq:     market.Biquote{HTTP: bin.HTTP},
 		twelve: market.TwelveData{HTTP: bin.HTTP, Key: set.TwelveData.key()},
@@ -461,6 +469,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		noteID:         maxNoteID(set.Notes),
 		alertPrev:      map[string]float64{},
 		liqs:           map[string]*liqFeed{},
+		liqNow:         time.Now,
 		indAlertPrev:   map[int64]float64{},
 		indAlertSeen:   map[int64]bool{},
 		alertBars:      map[int64]alertBar{},
@@ -782,6 +791,7 @@ func (a *application) current() (s settings) {
 	if a.editing {
 		s.Chart = a.before
 		s.AShareSource = a.ashareBefore
+		s.USSource = a.usSourceBefore
 		s.AIScripts = a.aiScriptsBefore
 		s.Proxy, s.Mail = a.proxyBefore, a.mailBefore
 	}
@@ -844,6 +854,15 @@ func (a *application) open(sym, iv string) {
 	var replay replayState // a replay is of the market it cut, kept to another bar size of it and to 重试
 	if sym == a.symbol && (iv != a.interval || a.replay.restoring()) && a.replay.active && a.replay.lead == nil {
 		replay = a.carriedReplay(iv)
+	}
+	a.leftAt = 0
+	if a.set.Chart.KeepLeftTime && sym == a.symbol && iv != a.interval && a.view.offset < -1 &&
+		iv != intradayKey && a.interval != intradayKey && !a.replay.active && a.plotW > 0 {
+		bars, _ := a.displayBars()
+		if len(bars) > 0 {
+			left := max(a.view.index(0, a.plotW, len(bars)), 0)
+			a.leftAt = timeAt(bars, left, a.intervalMs())
+		}
 	}
 	a.awayZoom = a.ownZoom()
 	a.view.spacing = a.awayZoom
@@ -1396,7 +1415,7 @@ func (a *application) watchQuotes() {
 	}
 	var missing []string
 	for _, s := range list {
-		if _, ok := a.infos[s]; !ok {
+		if a.needsSymbolInfo(s) {
 			missing = append(missing, s)
 		}
 	}
@@ -1959,7 +1978,8 @@ var popularByID = func() map[string]market.Instrument {
 var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex, market.Indices, market.Europe)
 
 // feedOf is where sym's bars come from: Twelve Data, with the user's key,
-// for the pairs and the markets Yahoo has late; Yahoo for CME futures, US, Korean
+// for the pairs and the markets Yahoo has late; Sina for US stocks when the
+// settings say; Yahoo for CME futures, US, Korean
 // and Japanese stocks, the VIX, the Nikkei 225 and currency pairs, Eastmoney for A shares and Hong
 // Kong's, Shinnytech's (TqSdk) for China's futures, the PSX's Data Portal
 // for Pakistan's, the Moscow Exchange's ISS for Russia's, CNBC for Saudi
@@ -1971,6 +1991,8 @@ func (a *application) feedOf(sym string) market.Feed {
 		return a.twelve
 	case market.IsTaiwan(sym):
 		return a.taiwanFeed()
+	case a.sinaServes(sym):
+		return a.sina
 	case market.IsYahoo(sym):
 		return a.yahoo
 	case market.IsEastmoney(sym):
@@ -2069,6 +2091,11 @@ func (a *application) barFeedFor(sym, iv string) market.Feed {
 // future's in the regular trading hours only when the settings say. It reads
 // the settings, so it is called on the main thread and the feed handed on.
 func (a *application) barFeedOf(sym string) market.Feed {
+	if a.sinaServes(sym) {
+		b := a.sina
+		b.ETH = a.set.StocksETH
+		return b
+	}
 	if market.IsYahoo(sym) && !market.IsTaiwan(sym) && !a.twelveServes(sym) {
 		y := a.yahoo
 		y.RTH, y.ETH = a.set.FuturesRTH, a.set.StocksETH
@@ -2142,6 +2169,20 @@ func byFeed(names []string) (groups [][]string) {
 		}
 	}
 	return groups
+}
+
+// needsSymbolInfo is whether the watchlist still has to look s up: nothing
+// cached, or an A share whose cached description is only its code.
+func (a *application) needsSymbolInfo(s string) bool {
+	info, ok := a.infos[s]
+	if !ok {
+		return true
+	}
+	if !market.IsAShare(s) {
+		return false
+	}
+	in, known := market.InstrumentOf(s)
+	return known && (info.Desc == "" || info.Desc == in.Code)
 }
 
 // lookup fetches names and price steps. One delisted name fails a batch, so
@@ -2400,7 +2441,7 @@ func (a *application) names(sym string) (base, quote string) {
 	if s, ok := a.infos[sym]; ok && s.Base != "" {
 		return s.Base, s.Quote
 	}
-	if in, ok := market.InstrumentOf(sym); ok {
+	if in, ok := a.instrumentOf(sym); ok {
 		return in.Code, ""
 	}
 	if code, ok := strings.CutPrefix(sym, "EXNESS:"); ok { // the account's own code: XAUUSD, XAUUSDm
@@ -2480,7 +2521,7 @@ func (a *application) tick(sym string) float64 {
 	if i, ok := a.bqByID[sym]; ok && a.bqList[i].Tick > 0 {
 		return a.bqList[i].Tick // the search knows its markets' steps before they are opened
 	}
-	in, _ := market.InstrumentOf(sym)
+	in, _ := a.instrumentOf(sym)
 	return in.Tick
 }
 
@@ -2568,7 +2609,7 @@ func (a *application) dayOf() func(int64) int64 {
 	if a.interval == intradayKey {
 		return a.intradayDayOf() // 分时's day is the one its bars are of
 	}
-	if in, ok := daySession(a.symbol); ok {
+	if in, ok := a.daySession(a.symbol); ok {
 		return in.SessionStart
 	}
 	return midnights(a.set.Chart.breakLoc())
@@ -2622,7 +2663,7 @@ func (a *application) venue(sym string) string {
 	if market.IsBiquote(sym) {
 		return "Biquote"
 	}
-	in, ok := market.InstrumentOf(sym)
+	in, ok := a.instrumentOf(sym)
 	where := lang.T(cmp.Or(in.Venue, "美股"))
 	ex, _ := market.ExchangeOf(sym)
 	switch {
@@ -2690,7 +2731,7 @@ func hasVolume(sym string) bool {
 // volumeUnit is what a bar's volume counts: coins, contracts or shares.
 func (a *application) volumeUnit(sym string) string {
 	base, _ := a.names(sym)
-	if in, ok := market.InstrumentOf(sym); ok {
+	if in, ok := a.instrumentOf(sym); ok {
 		switch {
 		case in.Future:
 			return lang.T("手")

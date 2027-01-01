@@ -55,6 +55,7 @@ type settings struct {
 	// Adjustment prices A shares' and Hong Kong's daily and longer bars.
 	Adjustment   market.PriceAdjustment `json:",omitempty"`
 	AShareSource market.AShareSource    `json:",omitempty"`
+	USSource     market.USSource        `json:",omitempty"`
 	// TqUser and TqPass are the 快期 account China's futures come with.
 	// With a credential store (vault) the file keeps the password there:
 	// TqPassIn names it, TqPass blank. In memory TqPassIn is set only while
@@ -455,6 +456,7 @@ func parseSettings(data []byte) settings {
 	json.Unmarshal(data, &saved)
 	s := saved.settings
 	s.AShareSource = s.AShareSource.Normalized()
+	s.USSource = s.USSource.Normalized()
 	var legacy struct {
 		Unadjusted bool
 		Adjustment *market.PriceAdjustment
