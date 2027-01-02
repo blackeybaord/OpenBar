@@ -75,6 +75,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 | **华沙证券交易所（GPW）** | `GPW:PKO`、`GPW:XTB`、`GPW:CDR`、`GPW:WIG20` | Yahoo Finance | Yahoo 有行情的波兰股票，代码 `GPW:` ↔ `.WA`（如 `XTB.WA`），以及 WIG20、WIG、mWIG40、sWIG80 指数（指数的日线由小时线合成，可回看约 2 年）；晚 15 分钟，按华沙时间 9:00–17:05，计价货币 PLN；可用名称（`allegro`、`cd projekt`）或 Yahoo 代码（`XTB.WA`）搜索 |
 | **加密货币市值与占比** | `CRYPTOCAP:BTC.D`、`CRYPTOCAP:ETH.D`、`CRYPTOCAP:TOTAL`、`CRYPTOCAP:TOTAL2`、`CRYPTOCAP:TOTAL3` | CoinMarketCap 网页图表所用的接口，免密钥 | 5 分钟及更长周期，最早到 2013 年（ETH.D、TOTAL3 到 2020 年 10 月）；市值以十亿美元计。它不是公开承诺的接口，将来可能失效；没有 USDT.D 和 OTHERS |
 | **孟加拉达卡证券交易所** | `DSEBD:GP`、`DSEBD:BEXIMCO`、`DSEBD:DSEX`、`DSEBD:DS30` | [DSE Intelligence](https://stockchartbd.com/developers.php) 公开接口，数据源自 dsebd.org | 408 只股票和基金，以及 DSEX、DS30、DSES、CDSET 指数，塔卡计价；只有日线、周线、月线，从 2024 年 8 月开始，更新可能比交易所晚几小时到一天 |
+| **菲律宾证券交易所** | `PSE:NIKL`、`PSE:JFC`、`PSE:SM`、`PSE:PSEI` | 当地券商的公开接口（非官方） | 291 只股票、优先股和基金，以及 PSEi 指数，以比索计价；只有日线、周线、月线，从上市起（PSEi 从 1994 年起）。不是公开发布的接口，可能失效。市场热力图有整个交易所的「菲股」，数据来自 TradingView |
 | **Exness 差价合约** | `EXNESS:XAUUSD`、`EXNESS:EURUSD`、`EXNESS:BTCUSD` | 你自己的 Exness 账户（Exness Trader API 1.0.2） | K 线最小 1 秒（`S1`/`S5`/`S15`），签名 WebSocket 实时 bid 报价；在「交易所 API」里配置账户 |
 | **MetaTrader 5** | `MT5:EURUSD`、`MT5:US30.cash`、`MT5:#AAPL` | 你自己的券商，经同一台 Windows 电脑上的 MT5 终端 | 券商的全部品种，MT5 自己的 K 线和实时 bid 报价；[要运行一个小的桥接程序](#metatrader-5) |
 | **本地历史** | `HIST:NQ`、`HIST:EURUSD` | [你自己的分钟线文件](#本地历史)，放在本机 | 文件有多早，图表和回放就能到多早；更长的周期都由分钟线合成。不是实时行情 |

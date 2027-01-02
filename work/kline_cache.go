@@ -142,6 +142,8 @@ func (a *application) klineProfile(sym string) (source, kind, profile string) {
 		source, kind, profile = "CoinMarketCap", "cap", "default"
 	case market.IsDSE(sym):
 		source, kind, profile = "DSEIntelligence", "dse", "default"
+	case market.IsPSE(sym):
+		source, kind, profile = "DragonFi", "pse", "default"
 	default:
 		ex, _ := market.ExchangeOf(sym)
 		source, kind, profile = ex.Name, "spot", "default"

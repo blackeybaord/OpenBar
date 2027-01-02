@@ -396,6 +396,19 @@ func (a *application) positionInputs(t *ui.Theme, k palette, d *drawing) {
 	ui.Text(lang.T("按报价币计算，每单位价格变动按一单位计。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(4, 0))
 }
 
+// maxCrossLength is more than any screen is across.
+const maxCrossLength = 10000
+
+// crossLength is the length typed for a cross's lines, 0 for none or for what
+// is no length.
+func crossLength(s string) float64 {
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || !(v > 0) {
+		return 0
+	}
+	return min(v, maxCrossLength)
+}
+
 func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 	id := strconv.FormatInt(d.ID, 10)
 	key := func(s string) string { return "画线设置 " + s + " " + id }
@@ -479,6 +492,19 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 		lineRow("档位线")
 	default:
 		lineRow("线条")
+	}
+	if d.Kind == "cross" {
+		row("长度（像素）", func() {
+			text := ""
+			if d.Length > 0 {
+				text = strconv.FormatFloat(d.Length, 'f', -1, 64)
+			}
+			length := ui.NewSignal(text)
+			ui.TextInput(length).OnChange(func() {
+				d.Length = crossLength(length.Peek())
+				a.previewDrawing()
+			}).Key(key("长度")).Style(mygostyle.Width(96)).Label(lang.T("长度（像素）")).Tooltip(lang.T("留空则贯穿整张图"))
+		})
 	}
 	if d.Kind == "path" {
 		row("端点", func() {

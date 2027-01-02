@@ -35,6 +35,7 @@ const (
 // the replay stay among the charts of one group (chartGroups).
 type syncSettings struct {
 	Symbol, Interval, Crosshair, Time bool
+	PriceScale                        bool `json:",omitempty"`
 	OwnReplay                         bool `json:",omitempty"`
 }
 
@@ -50,6 +51,7 @@ type crossPoint struct {
 	from  *cell
 	t     int64
 	price float64
+	down  float32 // how far down the plot, 0 to 1, where there is a price
 }
 
 // A layoutKind is a layout: its name, and how it splits the chart area, as
@@ -171,7 +173,7 @@ func (a *application) findCross(c *cell, hx, hy float32, over bool) {
 	if len(bars) == 0 || hx >= a.plotW || hy >= a.boxH-timeH {
 		return
 	}
-	price := math.NaN()
+	price, down := math.NaN(), float32(0)
 	if hy < a.plotH {
 		// At the middle of the pixel the chart draws its crosshair's
 		// line at: the price it reads there, not the one under the
@@ -181,10 +183,10 @@ func (a *application) findCross(c *cell, hx, hy float32, over bool) {
 		if a.dpi > 0 {
 			py = midPixel(r.Y+hy, a.dpi) - r.Y
 		}
-		price = a.shown.at(py, a.axis)
+		price, down = a.shown.at(py, a.axis), py/a.plotH
 	}
 	_, t := a.hoverSlot(hx)
-	a.cross = crossPoint{from: c, t: t, price: price}
+	a.cross = crossPoint{from: c, t: t, price: price, down: down}
 }
 
 // syncedSlot is the bar slot on this chart at the time of the crosshair on
@@ -734,6 +736,10 @@ func (a *application) layoutChoices(t *ui.Theme, k palette, m *menuKeys) {
 				{&sync.Crosshair, "十字线", "鼠标在一个图表上，其他图表在同一时间画竖线", nil},
 				{&sync.Interval, "周期|同步", "换周期时所有图表一起换", func() { a.syncCharts(false, true) }},
 				{&sync.Time, "时间", "拖动或缩放一个图表，其他图表跟着到同一时间", func() { a.on(a.activeCell(), a.syncTime) }},
+				{&sync.PriceScale, "价格坐标", "在一个图表上锁定或输入价格/K 线比率，其他图表也跟着", func() {
+					a.on(a.activeCell(), func() { a.putLock(a.lock) })
+					a.save()
+				}},
 			} {
 				onValue := ui.NewSignal(*o.on)
 				ui.Checkbox(onValue, lang.T(o.name)).OnChange(func() {

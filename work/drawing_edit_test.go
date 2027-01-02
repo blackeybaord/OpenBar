@@ -842,9 +842,42 @@ func TestCrossLine(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	click(t, tt, "价格和时间标签（坐标轴上）")
+	click(t, tt, "长度（像素）")
+	tt.Type("100")
+	tt.Frame()
+	shot(t, tt, "cross-length-dialog")
 	click(t, tt, "确认")
-	if kept := loadSettings(a.file).Drawings["BTCUSDT"]; len(kept) != 1 || kept[0].Kind != "cross" || kept[0].Pts[0] != got || kept[0].Labels != triOff {
+	kept := loadSettings(a.file).Drawings["BTCUSDT"]
+	if len(kept) != 1 || kept[0].Kind != "cross" || kept[0].Pts[0] != got || kept[0].Labels != triOff || kept[0].Length != 100 {
 		t.Fatalf("kept %+v", kept)
+	}
+
+	// 100 pixels long (#404), each line ends 50 from its point, and takes a
+	// press no further on.
+	a.sel = 0
+	tt.MoveTo(testPoint(1319, 819))
+	tt.Frame()
+	shot(t, tt, "cross-length")
+	m = a.mapper()
+	x0, y0 = m.xy(got)
+	if across, down := ink(x0-70, y0-1, 140, 3), ink(x0-1, y0-70, 3, 140); across < 200 || across > 306 || down < 200 || down > 306 {
+		t.Errorf("100 long: %d pixels across, %d down", across, down)
+	}
+	for _, c := range []struct {
+		x, y float32
+		hit  bool
+	}{{x0 + 48, y0, true}, {x0, y0 - 48, true}, {x0 + 62, y0, false}, {x0, y0 - 62, false}} {
+		if hit, _ := a.hitDrawing(m, c.x, c.y); (hit != nil) != c.hit {
+			t.Errorf("100 long: a press %v, %v from its point takes it: %v", c.x-x0, c.y-y0, hit != nil)
+		}
+	}
+	a.openDrawing(d.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "恢复默认")
+	click(t, tt, "确认")
+	if kept := loadSettings(a.file).Drawings["BTCUSDT"]; kept[0].Length != 0 {
+		t.Errorf("恢复默认 left it %v long", kept[0].Length)
 	}
 }
 

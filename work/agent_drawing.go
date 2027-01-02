@@ -202,6 +202,8 @@ func drawingStyleFieldSchema(t reflect.Type, name string) map[string]any {
 		s["minimum"], s["maximum"] = 0.0, 1.0
 	case "Width":
 		s["minimum"], s["maximum"] = 0.0, 4.0
+	case "Length":
+		s["minimum"], s["maximum"] = 0.0, float64(maxCrossLength)
 	case "Size":
 		s["minimum"], s["maximum"] = 0.0, 40.0
 	case "Account", "Risk", "UnitsPerLot":

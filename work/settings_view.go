@@ -75,7 +75,7 @@ func (a *application) openSettings() {
 	defer a.publishUI()
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
 	for _, c := range a.allCells() {
-		c.beforeBars = new(c.barStyle())
+		c.beforeBars, c.beforeScale, c.beforeLock = new(c.barStyle()), c.scale, c.lock
 	}
 	a.oandaBefore = a.set.Oanda
 	a.proxyBefore, a.proxyTest = a.set.Proxy, proxyTest{gen: a.proxyTest.gen + 1}
@@ -116,6 +116,7 @@ func (a *application) closeSettings(keep bool) {
 		}
 		if !keep {
 			c.putBarStyle(*c.beforeBars)
+			c.scale, c.lock = c.beforeScale, c.beforeLock
 			c.repaintData()
 		}
 		c.beforeBars = nil
@@ -650,6 +651,21 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 		priceOnlyValue := ui.NewSignal(st.PriceOnly)
 		ui.Checkbox(priceOnlyValue, lang.T("仅缩放 K 线")).OnChange(func() { st.PriceOnly = priceOnlyValue.Peek(); a.publishUI(); a.cell.repaintData() }).Key("check-仅缩放 K 线").Style(s.Margin(s.Pad(0, 0, 0, 12).Logical()))
 	})
+	locked, ratio := ui.NewSignal(a.lock.On), ui.NewSignal(a.scaleRatio())
+	a.checkRow(&a.lock.On, "锁定价格/K 线比率", func() {
+		ui.NumberInput(ratio, 0, 1e18, math.Pow(10, math.Floor(math.Log10(max(ratio.Peek(), 1e-9)))-2), preciseInput).OnChange(func() {
+			if r := ratio.Peek(); r > 0 {
+				a.putLock(ratioLock{On: true, Ratio: r, Log: a.axis.log})
+			}
+		}).Key("scale-ratio").Label(lang.T("价格/K 线比率")).Style(s.Width(140), s.NoShrink(true)).Disabled(func() bool { return !locked.Get() })
+	}, func() {
+		a.lockRatio(a.lock.On)
+		locked.Set(a.lock.On)
+		ratio.Set(a.scaleRatio())
+	})
+	rowHint(func() {
+		ui.Text(lang.T("缩放时间轴或价格轴时，另一个轴按同一比例缩放")).Style(s.FontSize(12), s.TextColor(t.TextMuted))
+	})
 	row("自动和对数按钮", func() {
 		a.dropdown("自动和对数按钮", buttonModes, st.Buttons, func(v string) { st.Buttons = v })
 	})
@@ -657,7 +673,7 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 		a.well("坐标文字颜色", func() (s.Color, hexColor) { return st.TextColor.or(k.muted), st.TextColor }, func(h hexColor) { st.TextColor = h })
 		a.dropdown("坐标文字大小", textSizes, strconv.Itoa(int(st.TextSize)), func(v string) { st.TextSize, _ = strconv.ParseFloat(v, 64) }).Style(s.Width(120))
 	})
-	a.checkRow(&st.NoOverlap, "无重叠标签", nil)
+	a.checkRow(&st.NoOverlap, "隐藏被标签盖住的刻度", nil)
 
 	section(t, "价格标签和价格线")
 	row("最新价", func() { a.dropdown("最新价", lastPrices, st.LastPrice, func(v string) { st.LastPrice = v }) })

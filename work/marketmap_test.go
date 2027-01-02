@@ -258,6 +258,18 @@ func TestMarketMapFallsBackToEastmoney(t *testing.T) {
 	}
 }
 
+// The Philippine board is TradingView's alone: Eastmoney, which lacks it, is not
+// asked. A price of centavos keeps its decimals.
+func TestMarketMapPhilippines(t *testing.T) {
+	a := testApp()
+	if _, err := a.fetchBoard(t.Context(), "ph"); err == nil || strings.Contains(err.Error(), "eastmoney") {
+		t.Errorf("TradingView down: %v", err)
+	}
+	if got := stockPrice(market.Stock{ID: "PSE:RLT", Last: 0.093}); got != "0.093" {
+		t.Errorf("a share of centavos reads %s", got)
+	}
+}
+
 // A logo that comes after the map is drawn shows without the pointer
 // moving: here a magenta disc, kept on disk, on Apple's tile.
 func TestMarketMapLogoArrives(t *testing.T) {

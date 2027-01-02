@@ -526,8 +526,8 @@ func (a *application) overlayTags(y func(float64) float32, text func(*indicator,
 			}
 		})
 	}
-	if len(tags) == 0 {
-		return nil
+	if len(tags) == 0 || a.set.Chart.SpreadLabels { // spread with every other label
+		return tags
 	}
 	return placeTags(tags, fixed, top+10, bottom-10)
 }
@@ -658,11 +658,83 @@ func spreadTags(tags []axisTag, top, bottom float32) []axisTag {
 	return tags
 }
 
-func drawTags(p *ui.Painter, x, w float32, tags []axisTag, size float32) {
+// An axisLabel is a label to paint on a price axis, its price's middle at y:
+// 20 high, and below more for what is under the price.
+type axisLabel struct {
+	y, below float32
+	pin      bool // the others make way for it
+	paint    func(y float32)
+}
+
+// valueLabel is text on c, in the axis w wide from x.
+func valueLabel(p *ui.Painter, x, w, y float32, c mygostyle.Color, text ui.Span) axisLabel {
+	return axisLabel{y: y, paint: func(y float32) {
+		p.Fill(ui.Rect{X: x, Y: y - 10, W: w, H: 20}, c, 2)
+		label(p, x+axisPad(w), y, text, alignStart)
+	}}
+}
+
+func tagLabels(p *ui.Painter, x, w float32, tags []axisTag, size float32) (out []axisLabel) {
 	for _, t := range tags {
-		p.Fill(ui.Rect{X: x, Y: t.y - 10, W: w, H: 20}, t.c, 2)
-		label(p, x+axisPad(w), t.y, span(t.text, size, onColor(t.c), 0), alignStart)
+		out = append(out, valueLabel(p, x, w, t.y, t.c, span(t.text, size, onColor(t.c), 0)))
 	}
+	return out
+}
+
+// spreadLabels moves labels up and down, each group of colliding ones as
+// little as it can, so that none covers another between top and bottom, and
+// returns what they take. More than fit there overlap evenly. scale is the
+// device pixels a DIP.
+func spreadLabels(labels []axisLabel, top, bottom, scale float32) (taken [][2]float32) {
+	if len(labels) == 0 {
+		return nil
+	}
+	order := make([]*axisLabel, len(labels))
+	var total float32
+	for i := range labels {
+		order[i] = &labels[i]
+		total += 20 + labels[i].below
+	}
+	slices.SortStableFunc(order, func(a, b *axisLabel) int { return cmp.Compare(a.y, b.y) })
+	last := 20 + order[len(order)-1].below
+	squeeze := float32(1)
+	if total > bottom-top {
+		squeeze = max((bottom-top-last)/(total-last), 0)
+	}
+	// Less the height of those above it, a label's place may not be over the
+	// one before's: those that are become a group, at the mean of their places.
+	type group struct {
+		at, weight float64
+		n          int
+	}
+	var groups []group
+	var above float32
+	for _, l := range order {
+		g := group{float64(l.y - 10 - above), 1, 1}
+		if l.pin {
+			g.weight = 1e6
+		}
+		for len(groups) > 0 && groups[len(groups)-1].at > g.at {
+			was := groups[len(groups)-1]
+			groups = groups[:len(groups)-1]
+			w := was.weight + g.weight
+			g = group{(was.at*was.weight + g.at*g.weight) / w, w, was.n + g.n}
+		}
+		groups = append(groups, g)
+		above += (20 + l.below) * squeeze
+	}
+	lowest := bottom - last - (above - last*squeeze)
+	above = 0
+	for _, g := range groups {
+		at := max(min(float32(g.at), lowest), top)
+		for _, l := range order[:g.n] {
+			l.y = midPixel(at+above+10, scale)
+			above += (20 + l.below) * squeeze
+			taken = append(taken, [2]float32{l.y - 10, l.y + 10 + l.below})
+		}
+		order = order[g.n:]
+	}
+	return taken
 }
 
 func tagSpans(tags []axisTag) (out [][2]float32) {
@@ -748,13 +820,23 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 				tags = append(tags, axisTag{yy, a.valueTextPrec(kind, t.v, ind.precision(kind)), t.c})
 			}
 		}
-		tags = spreadTags(tags, r.Y+10, r.Y+r.H-10)
+		if !st.SpreadLabels {
+			tags = spreadTags(tags, r.Y+10, r.Y+r.H-10)
+		}
 	}
 	size, textCol := float32(st.TextSize), st.TextColor.or(k.muted)
 	count := max(int(r.H/36), 2)
 	vTop, vBottom := sc.at(0, ax), sc.at(r.H, ax)
 	step := niceStep(vTop-vBottom, count)
-	taken := tagSpans(tags)
+	taken, labels := tagSpans(tags), tagLabels(p, r.X+r.W, a.axisWidth(), tags, size+0.5)
+	m := mapper{pane: noPane}
+	if s != nil {
+		m, _ = a.mapperIn(ind.ID)
+		labels = append(labels, a.drawDrawingLabels(p, r, m, k, func(v float64) string { return a.valueTextPrec(kind, v, ind.precision(kind)) }, size, bottom)...)
+	}
+	if st.SpreadLabels {
+		taken = spreadLabels(labels, r.Y, r.Y+r.H, p.Scale())
+	}
 	for _, v := range priceTicks(vBottom, vTop, count, false) {
 		yy := mid(y(v))
 		if yy < r.Y+8 || yy > r.Y+r.H-8 {
@@ -773,12 +855,12 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		label(p, r.X+r.W+axisPad(a.axisWidth()), yy, span(text, size, textCol, 0), alignStart)
 	}
 	if s == nil {
-		return paneScale{pv, kind, sc, ax, ind.precision(kind), mapper{pane: noPane}}
+		return paneScale{pv, kind, sc, ax, ind.precision(kind), m}
 	}
-	m, _ := a.mapperIn(ind.ID)
-	labels := func() {
-		drawTags(p, r.X+r.W, a.axisWidth(), tags, size+0.5)
-		a.drawDrawingLabels(p, r, m, k, func(v float64) string { return a.valueTextPrec(kind, v, ind.precision(kind)) }, size, bottom)
+	paintLabels := func() {
+		for _, l := range labels {
+			l.paint(l.y)
+		}
 	}
 	if kind.script != nil {
 		p.Clip(r, 0, func() {
@@ -786,7 +868,7 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 			a.drawScript(canvas{p: p, r: r, x: x, y: y, from: from, to: to, bw: bw, px: px, sp: a.view.spacing, mid: mid, k: k}, ind, kind, s)
 			a.drawDrawings(p, r, m, k)
 		})
-		labels()
+		paintLabels()
 		return paneScale{pv, kind, sc, ax, ind.precision(kind), m}
 	}
 	levels := ind.levels(kind)
@@ -862,7 +944,7 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		}
 		a.drawDrawings(p, r, m, k)
 	})
-	labels()
+	paintLabels()
 	return paneScale{pv, kind, sc, ax, ind.precision(kind), m}
 }
 

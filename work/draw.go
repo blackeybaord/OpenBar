@@ -820,6 +820,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		a.axis = ax
 	}
 	sc := a.scale
+	sc.manual = sc.manual || a.lock.On
 	if !sc.manual || sc.hi <= sc.lo { // scaling itself, or held but not yet at any prices
 		sc.lo, sc.hi = priceRange(bars[from : to+1])
 		if !st.PriceOnly {
@@ -832,6 +833,13 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		}
 	}
 	if plot.H > 0 {
+		if a.lock.On {
+			if a.lock.Ratio == 0 || a.lock.Log != ax.log {
+				a.lock.Ratio, a.lock.Log = sc.ratio(ax, v.spacing), ax.log
+			}
+			sc.setRatio(a.lock.Ratio, ax, v.spacing)
+			a.scale = sc
+		}
 		a.shown = sc
 	}
 	dm := mapper{v: v, w: plot.W, h: plot.H, bars: bars, iv: a.intervalMs(), sched: a.schedule(), sc: sc, ax: ax}
@@ -978,6 +986,30 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			return priceText(v)
 		}, plot.Y, plot.Y+plot.H, fixed, cmpTags...)
 		taken = append(taken, tagSpans(tags)...)
+		// Every label, the later over the earlier.
+		axisX0, axisW := plot.X+plot.W, a.axisWidth()
+		labels := tagLabels(p, axisX0, axisW, tags, size+0.5) // under the last price's label
+		for _, e := range extremes {
+			labels = append(labels, valueLabel(p, axisX0, axisW, mid(y(e)), k.label, span(priceText(e), axisSize+0.5, k.onLabel, 0)))
+		}
+		for _, v := range alerts {
+			text := span(priceText(v), axisSize+0.5, alertInk, 0)
+			labels = append(labels, axisLabel{y: mid(y(v)), paint: func(y float32) { alertTag(p, axisX0, axisW, y, text, k) }})
+		}
+		if !a.barsHidden {
+			labels = append(labels, a.drawExtended(p, plot, y, mid, px, size, priceText)...)
+		}
+		if showValue {
+			labels = append(labels, axisLabel{y: ly, below: lh - 20, pin: true, paint: func(y float32) {
+				ly = y
+				p.Fill(ui.Rect{X: axisX0, Y: y - 10, W: axisW, H: lh}, lastCol, 2)
+				label(p, axisX, y, span(priceText(last.C), axisSize+0.5, onColor(lastCol), 600), alignStart)
+			}})
+		}
+		labels = append(labels, a.drawDrawingLabels(p, plot, dm, k, priceText, size, bottom)...)
+		if st.SpreadLabels {
+			taken = spreadLabels(labels, plot.Y, plot.Y+plot.H, s)
+		}
 
 		type mark struct {
 			y    float32
@@ -1111,23 +1143,9 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			a.drawRealTrading(p, plot, y, k)
 		})
 
-		drawTags(p, plot.X+plot.W, a.axisWidth(), tags, size+0.5) // under the last price's label
-		for _, e := range extremes {
-			yy := mid(y(e))
-			p.Fill(ui.Rect{X: plot.X + plot.W, Y: yy - 10, W: a.axisWidth(), H: 20}, k.label, 2)
-			label(p, axisX, yy, span(priceText(e), axisSize+0.5, k.onLabel, 0), alignStart)
+		for _, l := range labels {
+			l.paint(l.y)
 		}
-		for _, v := range alerts {
-			alertTag(p, plot.X+plot.W, a.axisWidth(), mid(y(v)), span(priceText(v), axisSize+0.5, alertInk, 0), k)
-		}
-		if !a.barsHidden {
-			a.drawExtended(p, plot, axisX, y, mid, px, size, priceText)
-		}
-		if showValue {
-			p.Fill(ui.Rect{X: plot.X + plot.W, Y: ly - 10, W: a.axisWidth(), H: lh}, lastCol, 2)
-			label(p, axisX, ly, span(priceText(last.C), axisSize+0.5, onColor(lastCol), 600), alignStart)
-		}
-		a.drawDrawingLabels(p, plot, dm, k, priceText, size, bottom)
 		if running {
 			if timer == nil { // static image export
 				label(p, axisX, ly+14, span(countdown(closeAt-now), size, onColor(lastCol).Alpha(0.85), 0), alignStart)
@@ -1213,7 +1231,7 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	a.drawPicking(p, plot, bottom, v, k, size, hx, hy, over)
 
 	// The crosshair on another chart of the layout: down this one at its
-	// time, and across at its price on the same market.
+	// time, and across at its price on the same market, at its height on another.
 	if i, ok := a.syncedSlot(); ok && !over {
 		cx := mid(plot.X + v.x(i, plot.W, n))
 		if cx < plot.X || cx > plot.X+plot.W {
@@ -1221,7 +1239,10 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		}
 		cross := st.Cross.or(k.cross)
 		dash(p, cx, plot.Y, cx, bottom, px, cross, st.CrossStyle)
-		if pr := a.cross.price; plot.H > 0 && a.cross.from.symbol == a.symbol && !math.IsNaN(pr) {
+		if pr := a.cross.price; plot.H > 0 && !math.IsNaN(pr) {
+			if a.cross.from.symbol != a.symbol {
+				pr = priceAt(mid(plot.Y + a.cross.down*plot.H))
+			}
 			if cy := mid(y(pr)); cy >= plot.Y && cy <= plot.Y+plot.H {
 				dash(p, plot.X, cy, plot.X+plot.W, cy, px, cross, st.CrossStyle)
 				coverTimer(cy)

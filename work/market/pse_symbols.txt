@@ -1,0 +1,291 @@
+AB	Atok-Big Wedge Co., Inc.
+ABA	AbaCore Capital Holdings Inc
+ABG	Asiabest Group International Inc.
+ABS	ABS-CBN Corporation
+ABSP	ABS-CBN Holdings Corporation PDR
+AC	Ayala Corp.
+ACE	Acesite (Philippines) Hotel Corp.
+ACEN	ACEN Corporation
+ACENA	ACEN Corporation Preferred Series A
+ACENB	ACEN Corporation Preferred Series B
+ACPAR	Ayala Corp. Preferred A
+ACPB3	Ayala Corp. Preferred Series B3
+ACPB4	Ayala Corp. Preferred Series B4
+ACR	Alsons Consolidated Resources Inc.
+AETF	ATR FAMI Philippine Equity Exchange Traded Fund
+AEV	Aboitiz Equity Ventures Inc.
+AGI	Alliance Global Group Inc.
+ALCO	Arthaland Corporation
+ALCPF	Arthaland Corporation Preferred Series F
+ALCPG	Arthaland Corporation Preferred Series G
+ALCPH	Arthaland Corporation Preferred Series H
+ALI	Ayala Land Inc.
+ALLHC	Ayalaland Logistics Holdings Corp.
+ALTER	Alternergy Holdings Corporation
+ANS	A. Soriano Corp.
+AP	Aboitiz Power Corp.
+APC	APC Group Inc.
+APL	Apollo Global Capital, Inc.
+APO	Anglo Philippine Holdings Corp.
+APVI	Altus Property Ventures, Inc.
+APX	Apex Mining Co. Inc.
+ARA	Araneta Properties Inc.
+AREIT	AREIT Inc.
+ASLAG	RASLAG Corp
+AT	Atlas Consolidated Mining & Development Corp.
+ATN	ATN Holdings Inc.
+AUB	Asia United Bank Corp.
+AXLM	Axelum Resources Corp.
+BALAI	Balai Ni Fruitas, Inc.
+BC	Benguet Corp.
+BCOR	Berjaya Philippines, Inc.
+BDO	BDO Unibank, Inc.
+BEL	Belle Corp.
+BHI	Boulevard Holdings Inc.
+BLOOM	Bloomberry Resorts Corporation
+BNCOM	Bank of Commerce
+BPI	Bank of the Philippine Islands
+BRN	A Brown Co., Inc.
+BRNPB	A Brown Co., Inc. Preferred Series B
+BRNPC	A Brown Co., Inc. Preferred Series C
+BSC	Basic Energy Corporation
+C	Chelsea Logistics & Infrastructure Holdings Corp.
+CAT	Central Azucarera de Tarlac, Inc.
+CBC	China Banking Corp.
+CDC	Cityland Development Corporation
+CEB	Cebu Air Inc.
+CEBCP	Cebu Air Inc. Convertible Preferred
+CEI	Crown Equities Inc.
+CEU	Centro Escolar University
+CHP	Concreat Holdings Philippines, Inc.
+CLI	Cebu Landmasters, Inc.
+CLIA1	Cebu Landmasters, Inc. Preferred Series A-1
+CLIA2	Cebu Landmasters, Inc. Preferred Series A-2
+CNPF	Century Pacific Food, Inc.
+CNVRG	Converge Information & Communications Technology Solutions Inc
+COL	COL Financial Group, Inc.
+COSCO	Cosco Capital, Inc.
+CPG	Century Properties Group Inc.
+CPGPB	Century Properties Group Inc. Preferred Series B
+CREC	Citicore Renewable Energy Corp.
+CREIT	Citicore Energy REIT Corp
+CROWN	Crown Asia Chemicals Corp.
+CTS	CTS Global Equity Group, Inc.
+DD	DoubleDragon Corporation
+DDMPR	DDMP REIT, Inc.
+DDPR	DoubleDragon Corporation Preferred
+DELM	Del Monte Pacific Limited
+DFNN	DFNN Inc.
+DHI	Dominion Holdings, Inc.
+DITO	Dito CME Holdings Corp.
+DIZ	Dizon Copper Silver Mines Inc.
+DMC	DMCI Holdings Inc.
+DNL	D&L Industries, Inc.
+DWC	Discovery World Corp.
+ECVC	East Coast Vulcan Mining Corporation
+EEI	EEI Corporation
+EEIPB	EEI Corporation Preferred Series B
+EGRN	Everwoods Green Resources & Holdings, Inc
+ELI	Empire East Land Holdings Inc.
+EMI	Emperador Inc.
+ENEX	ENEX Energy Corp
+EURO	Euro-Med Laboratories Philippines, Inc.
+EW	East West Banking Corp.
+FAF	First Abacus Financial Holdings Corp.
+FB	San Miguel Food & Beverage, Inc.
+FCG	Figaro Culinary Group, Inc.
+FDC	Filinvest Development Corporation
+FDCPA	Filinvest Development Corporation Preferred Series A
+FDCPB	Filinvest Development Corporation Preferred Series B
+FERRO	Ferronoux Holdings, Inc.
+FEU	Far Eastern University, Incorporated
+FFI	Filipino Fund, Inc.
+FGEN	First Gen Corporation
+FILRT	Filinvest REIT Corp
+FJP	F&J Prince Holdings Corp. Class A
+FLI	Filinvest Land Incorporated
+FNI	Global Ferronickel Holdings, Inc.
+FOOD	Alliance Select Foods International, Inc.
+FPH	First Philippine Holdings Corporation
+FPI	Forum Pacific Inc.
+FRUIT	Fruitas Holdings, Inc.
+GCASH	Mynt, Inc.
+GEO	GeoGrace Resources Philippines Inc.
+GERI	Global-Estate Resorts, Inc.
+GLO	Globe Telecom Inc.
+GLOBA	Globe Telecom Inc. Preferred Series A
+GLOBB	Globe Telecom Inc. Preferred Series B
+GMA7	GMA Network, Inc.
+GMAP	GMA Holdings, Inc. PDR
+GPH	Grand Plaza Hotel Corp.
+GSMI	Ginebra San Miguel, Inc.
+GTCAP	GT Capital Holdings, Inc.
+HI	House of Investments, Inc.
+HTI	Haus Talk, Inc
+ICT	International Container Terminal Services, Inc.
+IDC	Italpinas Development Corp.
+IMI	Integrated Micro-Electronics, Inc.
+IMP	Imperial Resources, Inc.
+ION	Ionics Inc.
+IPO	iPeople Inc.
+IS	Island Information & Technology Inc.
+JAS	Jackstones, Inc.
+JFC	Jollibee Foods Corp.
+JGS	JG Summit Holdings Inc.
+JOH	Jolliville Holdings Corp.
+KEEPR	Keepers Holdings, Inc
+KEP	Keppel Philippines Properties, Inc.
+KPPI	Kepwealth Property Phils, Inc.
+LBC	LBC Express Holdings, Inc.
+LC	Lepanto Consolidated Mining Co Class A
+LCB	Lepanto Consolidated Mining Co Class B
+LFM	Liberty Flour Mills Inc.
+LMG	LMG Corp
+LODE	Lodestar Investment Holdings Corporation
+LOTO	Pacific Online Systems Corp.
+LPZ	Lopez Holdings Corporation
+LSC	Lorenzo Shipping Corp.
+LTG	LT Group, Inc.
+LTL	PNB Holdings Corporation
+MA	Manila Mining Corporation Class A
+MAB	Manila Mining Corporation Class B
+MAC	MacroAsia Corp.
+MAH	Metro Alliance Holdings & Equities Corp.
+MARC	Marcventures Holdings, Inc.
+MAXS	Max's Group Inc
+MB	Manila Bulletin Publishing Corp.
+MBT	Metropolitan Bank & Trust Co.
+MED	Medco Holdings, Inc.
+MEDIC	Medilines Distributors, Inc.
+MEG	Megaworld Corp.
+MER	Manila Electric Co.
+MFC	Manulife Financial Corporation
+MFIN	Makati Finance Corp.
+MG	Millennium Global Holdings, Inc.
+MGENR	MGEN Renewables Inc.
+MHC	Mabuhay Holdings Corp.
+MONDE	Monde Nissin Corp.
+MRC	MRC Allied, Inc.
+MREIT	MREIT, Inc.
+MRSGI	Metro Retail Stores Group, Inc.
+MVC	Mabuhay Vinyl Corp.
+MWC	Manila Water Co. Inc.
+MWIDE	Megawide Construction Corporation
+MWP6A	Megawide Construction Corporation Preferred Series 6A
+MWP6B	Megawide Construction Corporation Preferred Series 6B
+MWP6C	Megawide Construction Corporation Preferred Series 6C
+MWP7A	Megawide Construction Corporation Preferred Series 7A
+MWP7B	Megawide Construction Corporation Preferred Series 7B
+MYNLD	Maynilad Water Services, Inc.
+NI	NiHAO Mineral Resources International, Inc.
+NIKL	Nickel Asia Corp.
+NOW	Now Corporation
+NRCP	National Reinsurance Corporation of the Philippines
+OGP	OceanaGold Philippines, Inc.
+OM	Omico Corp.
+OPM	Oriental Petroleum & Minerals Corp. Class A
+OPMB	Oriental Petroleum & Minerals Corp. Class B
+ORE	Oriental Peninsula Resources Group, Inc.
+OV	Philodrill Corp.
+PA	Pacifica Holdings, Inc.
+PAL	PAL Holdings, Inc.
+PAX	Paxys Inc.
+PBB	Philippine Business Bank
+PBC	Philippine Bank of Communications, Inc.
+PCOR	Petron Corp.
+PERC	PetroEnergy Resources Corporation
+PGOLD	Puregold Price Club Inc.
+PHA	Premiere Horizon Alliance Corporation
+PHC	Philcomsat Holdings Corp.
+PHES	Philippine Estates Corporation
+PHN	Phinma Corporation
+PHR	PH Resorts Group Holdings, Inc.
+PIZZA	Shakey's Pizza Asia Ventures, Inc.
+PLUS	DigiPlus Interactive Corp
+PMPC	Panasonic Manufacturing Philippines Corporation
+PNB	Philippine National Bank
+PPC	Pryce Corp.
+PRC	Philippine Racing Club, Inc.
+PREIT	Premiere Island Power REIT Corporation
+PRF4A	Petron Corp. Preferred Series 4A
+PRF4B	Petron Corp. Preferred Series 4B
+PRF4C	Petron Corp. Preferred Series 4C
+PRF4D	Petron Corp. Preferred Series 4D
+PRF4E	Petron Corp. Preferred Series 4E
+PRIM	Prime Media Holdings, Inc.
+PRMX	Primex Corp.
+PSB	Philippine Savings Bank
+PSE	Philippine Stock Exchange, Inc.
+PTC	Philippine Trust Co.
+PX	Philex Mining Corp.
+PXP	PXP Energy Corporation
+RCB	Rizal Commercial Banking Corporation
+RCI	Roxas and Co. Inc.
+RCR	RL Commercial REIT, Inc.
+REDC	Repower Energy Development Corporation
+RFM	RFM Corporation
+RLC	Robinsons Land Corp.
+RLT	Philippine Realty & Holdings Corporation
+ROCK	Rockwell Land Corp.
+SBS	SBS Philippines Corp.
+SCC	Semirara Mining & Power Corp.
+SECB	Security Bank Corp.
+SEVN	Philippine Seven Corporation
+SFI	Swift Foods Inc.
+SFIP	Swift Foods Inc Convertible Preferred
+SGI	Solid Group Inc.
+SGP	Synergy Grid & Development Philippines, Inc.
+SHLPH	Shell Pilipinas Corporation
+SHNG	Shang Properties, Inc.
+SLF	Sun Life Financial Inc.
+SLI	Sta. Lucia Land, Inc.
+SM	SM Investments Corporation
+SMC	San Miguel Corporation
+SMC2L	San Miguel Corporation Preferred Series 2-L
+SMC2N	San Miguel Corporation Preferred Series 2-N
+SMC2O	San Miguel Corporation Preferred Series 2-O
+SMC2P	San Miguel Corporation Preferred Series 2-P
+SMC2S	San Miguel Corporation Preferred Series 2-S
+SMC2T	San Miguel Corporation Preferred Series 2-T
+SMC2U	San Miguel Corporation Preferred Series 2-U
+SMC2V	San Miguel Corporation Preferred Series 2-V
+SMC2W	San Miguel Corporation Preferred Series 2-W
+SMC2X	San Miguel Corporation Preferred Series 2-X
+SMPH	SM Prime Holdings, Inc.
+SPC	SPC Power Corporation
+SPM	Seafront Resources Corp.
+SRDC	Supercity Realty Development Corp.
+SSI	SSI Group, Inc.
+STI	STI Education Systems Holdings, Inc.
+STN	Steniel Manufacturing Corp.
+STR	Vistamalls, Inc.
+SUN	Suntrust Resort Holdings, Inc.
+TBGI	Transpacific Broadband Group International, Inc.
+TCB2C	Cirtek Holdings Philippines Corporation Preferred B-2C
+TCB2D	Cirtek Holdings Philippines Corporation Preferred B-2D
+TECH	Cirtek Holdings Philippines Corporation
+TEL	PLDT, Inc.
+TFC	PTFC Redevelopment Corporation
+TFHI	Top Frontier Investment Holdings, Inc.
+TOP	Top Line Business Development Corp.
+TOPA1	Top Line Business Development Corp. Preferred A-1
+TOPA2	Top Line Business Development Corp. Preferred A-2
+TUGS	Harbor Star Shipping Services, Inc.
+UBP	Union Bank of the Philippines
+UPM	United Paragon Mining Corp.
+UPSON	Upson International Corp.
+URC	Universal Robina Corp.
+V	Vantage Equities, Inc.
+VITA	Vitarich Corp.
+VLC	Villar Land Holdings Corp.
+VLL	Vista Land & Lifescapes, Inc.
+VLL2A	Vista Land & Lifescapes, Inc. Preferred Series 2A
+VLL2B	Vista Land & Lifescapes, Inc. Preferred Series 2B
+VREIT	VistaREIT, Inc.
+VVT	Vivant Corporation
+WEB	PhilWeb Corporation
+WLCON	Wilcon Depot, Inc.
+WPI	Waterfront Philippines, Inc.
+X	Xurpas Inc
+XG	NexGen Energy Corp
+ZHI	Zeus Holdings Inc.

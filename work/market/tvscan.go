@@ -27,7 +27,7 @@ type TVScan struct {
 const tvScanBase = "https://scanner.tradingview.com"
 
 // tvScanMarkets are the scanner's markets for each board.
-var tvScanMarkets = map[Board]string{BoardUS: "america", BoardCN: "china", BoardHK: "hongkong", BoardCrypto: "coin"}
+var tvScanMarkets = map[Board]string{BoardUS: "america", BoardCN: "china", BoardHK: "hongkong", BoardPH: "philippines", BoardCrypto: "coin"}
 
 var tvStockCols = []string{"name", "description", "logoid", "sector", "close", "change", "market_cap_basic", "Value.Traded", "volume", "float_shares_outstanding", "price_earnings_ttm", "price_book_ratio", "Perf.YTD"}
 var tvCoinCols = []string{"base_currency", "base_currency_desc", "base_currency_logoid", "close", "24h_close_change|5", "market_cap_calc", "24h_vol_cmc"}

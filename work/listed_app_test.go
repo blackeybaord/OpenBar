@@ -650,6 +650,26 @@ func TestBangladesh(t *testing.T) {
 	}
 }
 
+// Manila's exchange has days alone too, prices for its watchlist rows, and its
+// shares are found by code, by name and by the whole of OpenBar's name.
+func TestPhilippines(t *testing.T) {
+	a := testApp()
+	if got := fmt.Sprintf("%T", a.feedOf("PSE:NIKL")); got != "market.PSE" {
+		t.Errorf("from %s", got)
+	}
+	if g := byFeed([]string{"PSE:NIKL", "BTCUSDT", "PSE:PSEI"}); len(g) != 2 || !slices.Equal(g[1], []string{"PSE:NIKL", "PSE:PSEI"}) {
+		t.Errorf("quotes asked for as %q", g)
+	}
+	if a.open("PSE:NIKL", "1h"); a.interval != "1d" {
+		t.Errorf("opened in hours: shows %s", a.interval)
+	}
+	for q, want := range map[string]string{"PSE:NIKL": "PSE:NIKL", "pse:nik": "PSE:NIKL", "nickel asia": "PSE:NIKL", "psei": "PSE:PSEI", "菲律宾": "PSE:PSEI"} {
+		if hits := a.findings(q, 1); len(hits) != 1 || hits[0].Symbol != want {
+			t.Errorf("%s: %v", q, hits)
+		}
+	}
+}
+
 // Taiwan's shares and the TAIEX have a section, their exchange's name and
 // lists of their own, found by code and by name as Taiwan or the mainland
 // writes it, before other markets' same codes.

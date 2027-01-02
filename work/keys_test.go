@@ -27,6 +27,34 @@ func record(t *testing.T, tt *ui.Tester, a *application, c cmdID, k ui.KeyShortc
 
 var altJ = ui.KeyShortcut{Mods: ui.Alt, Key: ui.KeyJ}
 
+// ← and → move the chart a bar, back and on, asking for older bars near the
+// first one; an open menu keeps them.
+func TestChartArrowKeysPanOneBar(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	defer tt.Close()
+	start := a.view.offset
+	press(tt, 0, ui.KeyLeft)
+	if got := a.view.offset; got != start-1 {
+		t.Fatalf("after ←: offset %v, want %v", got, start-1)
+	}
+	press(tt, 0, ui.KeyRight)
+	if got := a.view.offset; got != start {
+		t.Fatalf("after →: offset %v, want %v", got, start)
+	}
+	click(t, tt, "切换周期")
+	press(tt, 0, ui.KeyLeft)
+	if got := a.view.offset; got != start {
+		t.Errorf("← with a menu open: offset %v, want %v", got, start)
+	}
+	press(tt, 0, ui.KeyEscape)
+	a.atStart, a.view.offset = false, -400
+	press(tt, 0, ui.KeyLeft)
+	if !a.older {
+		t.Error("← near the first bar asked for none before it")
+	}
+}
+
 func TestKeysPageListsEveryShortcut(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, false)

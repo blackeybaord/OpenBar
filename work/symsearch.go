@@ -21,10 +21,11 @@ func (a *application) filter(q string) searchFilter {
 }
 
 // oandaSections are OANDA's own, as the search parts them: its pairs, the
-// CFDs that track an index, and the rest of its CFDs and metals.
+// CFDs that track an index or a bond, and the rest of its CFDs and metals.
 var oandaSections = []watchSection{
 	{"oanda_forex", "Oanda 外汇"},
 	{"oanda_index", "Oanda 指数"},
+	{"oanda_bond", "Oanda 债券"},
 	{"oanda_commodity", "Oanda 商品"},
 }
 
@@ -88,6 +89,8 @@ func sectionLabel(key string) string {
 	return key
 }
 
+// A searchVenue is an exchange of the search's filter, and the sections of its
+// markets, but for the indices, which market.Indices tells.
 type searchVenue struct {
 	option
 	kinds string
@@ -109,7 +112,7 @@ var searchVenues = slices.Concat([]searchVenue{
 	{option{"GFEX", "广期所"}, "futures"},
 	{option{"INE", "上期能源"}, "futures"},
 	{option{"US", "美股"}, "us"},
-	{option{"CBOE", "Cboe"}, "us"},
+	{option{"CBOE", "Cboe"}, ""},
 	{option{"TSX", "多伦多证券交易所"}, "ca"},
 	{option{"NEO", "Cboe Canada"}, "ca"},
 	{option{"SSE", "上交所"}, "cn"},
@@ -125,10 +128,11 @@ var searchVenues = slices.Concat([]searchVenue{
 	{option{"MOEX", "莫斯科交易所"}, "ru"},
 	{option{"TADAWUL", "沙特交易所"}, "sa"},
 	{option{"DSEBD", "达卡证券交易所"}, "bd"},
+	{option{"PSE", "菲律宾证券交易所"}, "ph"},
 	{option{"FRED", "FRED"}, "fred"},
 }, europeVenues(), []searchVenue{
-	{option{"Oanda", "Oanda"}, "oanda"},
-	{option{"Biquote", "Biquote"}, "bq"},
+	{option{"Oanda", "Oanda"}, "oanda_forex oanda_index oanda_bond"},
+	{option{"Biquote", "Biquote"}, "bq_forex bq_stock bq_crypto bq_index"},
 	{option{"Exness", "Exness"}, "exness"},
 	{option{"MT5", "MT5"}, "mt5"},
 	{option{"CRYPTOCAP", "CoinMarketCap"}, "cap"},
@@ -144,17 +148,92 @@ func europeVenues() []searchVenue {
 	return out
 }
 
-// indexKind is the search's category of the indices, which no section of the
-// watchlist is: each goes under its market's.
-const indexKind = "index"
+// The search's categories that are no section of the watchlist, and a coin's
+// spot pairs, whose section has the name of the coins' whole category.
+const (
+	stockKind = "stock"
+	indexKind = "index"
+	bondKind  = "bond"
+	spotKind  = "spot"
+)
 
-// offers is whether v has markets of the search's category kind.
-func (v searchVenue) offers(kind string) bool {
-	if kind == indexKind {
-		return v.key == "Oanda" || v.key == "Biquote" ||
-			slices.ContainsFunc(market.Indices, func(in market.Instrument) bool { return symbolExchange(in.ID) == v.key })
+// A searchClass is a category of the search, as TradingView's: the sections
+// whose markets it has, and the parts it can be narrowed to.
+type searchClass struct {
+	key, label string
+	secs       []string
+	parts      []watchSection
+}
+
+// stockSections are the stocks' sections, a country or a region each.
+var stockSections = sections[slices.IndexFunc(sections, func(s watchSection) bool { return s.key == "us" }):]
+
+var searchClasses = []searchClass{
+	{key: "", label: "全部"},
+	{stockKind, "股票|分类", append(sectionKeys(stockSections), "bq_stock"), stockSections},
+	{"futures", "期货", []string{"futures"}, nil},
+	{"fx", "外汇", []string{"fx", "oanda_forex", "bq_forex"}, nil},
+	{"crypto", "加密货币", []string{"crypto", "perp", "bq_crypto"}, []watchSection{{spotKind, "现货"}, {"perp", "永续合约"}}},
+	{indexKind, "指数|分类", []string{"oanda_index", "bq_index"}, nil}, // and every index of the others
+	{bondKind, "债券|分类", []string{"fred", "oanda_bond"}, nil},
+}
+
+func sectionKeys(list []watchSection) []string {
+	var out []string
+	for _, s := range list {
+		out = append(out, s.key)
 	}
-	return kind == "" || slices.Contains(strings.Fields(v.kinds), kind)
+	return out
+}
+
+// classOf is the category kind is, or is a part of.
+func classOf(kind string) searchClass {
+	return searchClasses[classIndex(kind)]
+}
+
+func classIndex(kind string) int {
+	return slices.IndexFunc(searchClasses, func(c searchClass) bool {
+		return c.key == kind || slices.Contains(sectionKeys(c.parts), kind)
+	})
+}
+
+// kindSections are the sections of kind, a category or a part of one.
+func kindSections(kind string) []string {
+	if c := classOf(kind); c.key == kind {
+		return c.secs
+	}
+	if kind == spotKind {
+		return []string{"crypto"}
+	}
+	return []string{kind}
+}
+
+// isIndex is whether sym goes under the indices: a Treasury yield, an index
+// to its chart, is a bond.
+func isIndex(sym string) bool {
+	in, _ := market.InstrumentOf(sym)
+	return in.Index && !market.IsTreasury(sym)
+}
+
+// inKind is whether the search's kind has sym, of section sec. An index is
+// in no category but its own; a country has its indices beside its stocks.
+func inKind(kind, sec, sym string) bool {
+	whole := kind == "" || slices.Contains(kindSections(kind), sec)
+	if kind == classOf(kind).key && kind != "" && isIndex(sym) {
+		return kind == indexKind
+	}
+	return whole
+}
+
+// offers is whether v has markets of the search's kind.
+func (v searchVenue) offers(kind string) bool {
+	if kind == "" {
+		return true
+	}
+	if kind == indexKind && slices.ContainsFunc(market.Indices, func(in market.Instrument) bool { return isIndex(in.ID) && symbolExchange(in.ID) == v.key }) {
+		return true
+	}
+	return slices.ContainsFunc(strings.Fields(v.kinds), func(sec string) bool { return slices.Contains(kindSections(kind), sec) })
 }
 
 func symbolExchange(sym string) string {
@@ -221,14 +300,9 @@ func (a *application) searchGroups(f searchFilter) []hitGroup {
 	}
 	var filtered []hitGroup
 	for _, g := range groups {
-		whole := g.sec.key == f.kind || f.kind == indexKind && (g.sec.key == "oanda_index" || g.sec.key == "bq_index")
-		if f.kind != "" && f.kind != indexKind && !whole {
-			continue
-		}
 		var hits []market.Ticker
 		for _, h := range g.hits {
-			in, _ := market.InstrumentOf(h.Symbol)
-			if (f.kind != indexKind || whole || in.Index) && (f.exchange == "" || symbolExchange(h.Symbol) == f.exchange) {
+			if inKind(f.kind, g.sec.key, h.Symbol) && (f.exchange == "" || symbolExchange(h.Symbol) == f.exchange) {
 				hits = append(hits, h)
 			}
 		}
@@ -237,52 +311,83 @@ func (a *application) searchGroups(f searchFilter) []hitGroup {
 			filtered = append(filtered, g)
 		}
 	}
+	if f.query == "" { // browsed: the countries in their order, a country's stocks before its indices
+		order := kindSections(f.kind)
+		slices.SortStableFunc(filtered, func(x, y hitGroup) int {
+			return cmp.Compare(slices.Index(order, x.sec.key), slices.Index(order, y.sec.key))
+		})
+		for _, g := range filtered {
+			slices.SortStableFunc(g.hits, func(x, y market.Ticker) int {
+				switch ix, iy := isIndex(x.Symbol), isIndex(y.Symbol); {
+				case ix == iy:
+					return 0
+				case ix:
+					return 1
+				}
+				return -1
+			})
+		}
+	}
 	return filtered
 }
 
 // symbolFilters is the symbol search's categories, as TradingView's: grey
-// pills, the one picked dark. Picking one keeps the type the same weight, so
-// none of them moves.
+// pills, the one picked dark, and under them the parts of the one picked: the
+// stocks' countries, the coins' spot pairs and perpetuals. Picking one keeps
+// the type the same weight, so none of them moves; picking a part again goes
+// back to all of its category.
 func (a *application) symbolFilters(t *ui.Theme, k palette, field ui.Element) {
-	row := ui.Row().Key("market-filters").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Wrap(true), mygostyle.Padding(2, 28, 12, 28), mygostyle.Gap(6))
-	chips := func() {
-		category := func(key, label string) {
-			on := a.set.SearchKind == key
-			b := ui.ButtonBase().Key("category-"+key).Style(mygostyle.Height(34), mygostyle.Padding(0, 15, 0, 15), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(17), mygostyle.Cursor(mygostyle.CursorPointer)).
-				Label(lang.T(label)).AccessSelected(on)
-			bg, ink := k.sel, t.Text
-			switch {
-			case on:
-				bg, ink = t.Text, k.bg
-			default:
-				b.Style(mygostyle.Hover(mygostyle.Background(k.line)))
+	pick := func(kind string) func() {
+		return func() {
+			if a.set.SearchKind != kind {
+				a.set.SearchKind, a.set.SearchExchange = kind, ""
+				a.save()
 			}
-
-			b.Style(mygostyle.Background(bg)).Children(func() {
-				ui.Text(lang.T(label)).Style(mygostyle.FontSize(14), mygostyle.TextColor(ink), mygostyle.SingleLine(true))
-			})
-			b.OnClick(func() {
-				if a.set.SearchKind != key {
-					a.set.SearchKind, a.set.SearchExchange = key, ""
-					a.save()
-				}
-				field.Focus()
-			})
-		}
-		category("", "全部")
-		for _, sec := range sections {
-			category(sec.key, sec.label)
-			if sec.key == "fx" {
-				category(indexKind, "指数|分类")
-			}
+			field.Focus()
 		}
 	}
-	if !a.phone {
-		row.Children(chips)
+	pill := func(key, label string, on bool, h, font float32, rest mygostyle.Color) ui.Element {
+		b := ui.ButtonBase().Key("category-"+key).Style(mygostyle.Height(h), mygostyle.Padding(0, h*0.44), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(h/2), mygostyle.Cursor(mygostyle.CursorPointer)).
+			Label(lang.T(label)).AccessSelected(on)
+		bg, ink := rest, t.Text
+		if on {
+			bg, ink = t.Text, k.bg
+		} else {
+			b.Style(mygostyle.Hover(mygostyle.Background(k.line)))
+		}
+		return b.Style(mygostyle.Background(bg)).Children(func() {
+			ui.Text(lang.T(label)).Style(mygostyle.FontSize(font), mygostyle.TextColor(ink), mygostyle.SingleLine(true))
+		})
+	}
+	row := func(key string, pills func()) {
+		r := ui.Row().Key(key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Gap(6))
+		if a.phone {
+			// One line that scrolls sideways: wrapped, the markets took half the screen.
+			r.Style(mygostyle.Padding(2, 12, 10, 12), mygostyle.Overflow(mygostyle.ScrollX))
+		} else {
+			r.Style(mygostyle.Wrap(true), mygostyle.Padding(2, 28, 12, 28))
+		}
+		r.Children(pills)
+	}
+	class := classOf(a.set.SearchKind)
+	row("market-filters", func() {
+		for _, c := range searchClasses {
+			pill(c.key, c.label, c.key == class.key, 34, 14, k.sel).OnClick(pick(c.key))
+		}
+	})
+	if class.parts == nil {
 		return
 	}
-	// One line that scrolls sideways: wrapped, the markets took half the screen.
-	row.Style(mygostyle.Wrap(false), mygostyle.Padding(2, 12, 10, 12), mygostyle.Overflow(mygostyle.ScrollX)).Children(chips)
+	row("market-parts", func() {
+		for _, p := range class.parts {
+			on := a.set.SearchKind == p.key
+			to := p.key
+			if on {
+				to = class.key
+			}
+			pill(p.key, p.label, on, 28, 13, mygostyle.Transparent).OnClick(pick(to))
+		}
+	})
 }
 
 // exchangeMenu is the symbol search's 交易所 ⌄ beside the field: the exchanges
@@ -442,12 +547,14 @@ func (a *application) pickRow(t *ui.Theme, k palette, sym string) {
 }
 
 // kindTag is what sym is, for its row in the symbol search: 现货, 永续,
-// 期货, 指数, 外汇 or 股票.
+// 期货, 债券, 指数, 外汇 or 股票.
 func (a *application) kindTag(sym string) string {
 	in, _ := market.InstrumentOf(sym)
 	switch {
 	case market.IsPerp(sym):
 		return a.perpKind(sym)
+	case market.IsTreasury(sym):
+		return lang.T("债券")
 	case in.Index:
 		return lang.T("指数")
 	case in.Future:
@@ -614,7 +721,7 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 
 // navShortcuts are the keys that go through the watchlist and open the
 // symbol search, as TradingView's: Space and ↓ show the next market on the
-// chart, Shift+Space and ↑ the one before; ⌘1 to ⌘9 a tab, Ctrl+PageUp and
+// chart, Shift+Space and ↑ the one before; ← and → move the chart a bar; ⌘1 to ⌘9 a tab, Ctrl+PageUp and
 // Ctrl+PageDown the one beside; ⌘K, or a letter or 0 typed,
 // opens the search with it, and a digit 1 to 9 the box switching the bar
 // size (ivQuick), which hands a stock's code on to the search. None of them is taken from a dialog, from text
@@ -655,6 +762,13 @@ func (a *application) navShortcuts() {
 		}
 		keyNextSymbol.on(func() { step(1) })
 		keyPrevSymbol.on(func() { step(-1) })
+		pan := func(bars float32) {
+			if a.chartWindow.menu == nil {
+				a.onChartView(a.activeCell(), func(int) { a.view.pan(bars * a.view.spacing) })
+			}
+		}
+		keyChartLeft.on(func() { pan(1) })
+		keyChartRight.on(func() { pan(-1) })
 		extend := func(by int) {
 			if a.chartWindow.menu == nil {
 				a.extendPick(by)

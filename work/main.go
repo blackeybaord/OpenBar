@@ -166,6 +166,7 @@ func main() {
 	a.lang = language{chosen: mygo.App.ChosenLocale, choose: func(tag string) { speak(tag); mygo.App.SetLocale(tag) }}
 	mygo.App.OnLocaleChanged(func(tag string) {
 		show(tag)
+		a.searchGen++ // what it lists goes by the language
 		a.publishUI()
 		a.setMenu()
 	})

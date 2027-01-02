@@ -79,7 +79,7 @@ type settings struct {
 	WatchDecks []watchDeck       `json:",omitempty"`
 	ActiveDeck string            `json:",omitempty"`
 	// SearchKind and SearchExchange are the symbol search's filters, a
-	// section's key and an exchange, as last picked: "" for every one.
+	// category's key or a part's (searchClasses) and an exchange, as last picked: "" for every one.
 	SearchKind, SearchExchange string        `json:",omitempty"`
 	Screener                   screenerPrefs `json:",omitzero"`
 	Market                     mktPrefs      `json:",omitzero"`
@@ -317,6 +317,8 @@ type chartSettings struct {
 	CompareAutoPct bool `json:",omitempty"`
 	// BarsHidden leaves the bars off the chart, its indicators and drawings shown.
 	BarsHidden bool `json:",omitempty"`
+	// RatioLock is this machine's own, as the bar size it is for: see tabItem.
+	RatioLock ratioLock `json:",omitzero"`
 	// Spacing is the zoom, how many DIPs a bar takes; 0 for the default. It is
 	// this machine's own: see tabItem.
 	Spacing float32 `json:",omitempty"`
@@ -517,6 +519,9 @@ func parseSettings(data []byte) settings {
 	}
 	s.Active = min(max(s.Active, 0), len(s.Charts)-1)
 	s.Chart.fix()
+	if classIndex(s.SearchKind) < 0 {
+		s.SearchKind, s.SearchExchange = "", ""
+	}
 	for sym, ds := range s.Drawings { // what a damaged file holds that cannot be drawn
 		s.Drawings[sym] = slices.DeleteFunc(ds, func(d drawing) bool {
 			t, ok := toolOf(d.Kind)
@@ -598,6 +603,7 @@ func (cs *chartSettings) fix() {
 		cs.Offset = nil // a view of the past opens at the newest bar
 	}
 	cs.barStyle.fix()
+	cs.RatioLock.Ratio = max(cs.RatioLock.Ratio, 0)
 	if !slices.ContainsFunc(chartGroups, func(g flagColor) bool { return g.key == cs.SyncGroup }) {
 		cs.SyncGroup = ""
 	}

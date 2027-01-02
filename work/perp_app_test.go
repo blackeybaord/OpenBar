@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -152,6 +153,10 @@ func TestSearchGroups(t *testing.T) {
 	}
 	shot(t, tt, "search-groups")
 	click(t, tt, "加密货币")
+	if !symbolRowShown(t, a, tt, "BTCFUSDT") || !slices.ContainsFunc(a.visibleSearchHits, func(h market.Ticker) bool { return h.Symbol == "BTCUSDT.P" }) {
+		t.Fatal("the coins not whole, spot and perpetual")
+	}
+	click(t, tt, "现货")
 	if !symbolRowShown(t, a, tt, "BTCFUSDT") || symbolRowShown(t, a, tt, "BTCUSDT.P") {
 		t.Fatal("the coins not whole, or not alone")
 	}
@@ -179,6 +184,57 @@ func TestSearchGroups(t *testing.T) {
 	}
 }
 
+// The search's categories are TradingView's (#403): each has markets of its
+// kind alone with nothing typed, the stocks narrow to a country, and the
+// Treasury yields are all under 债券, not among the indices.
+func TestSearchClasses(t *testing.T) {
+	a := perpApp()
+	tt := newTester(a, true)
+	a.openSymSearch("")
+	tt.Frame()
+	shown := func(pill string) (ids []string) {
+		t.Helper()
+		click(t, tt, pill)
+		tt.Frame()
+		shot(t, tt, "search-class-"+pill)
+		for _, h := range a.visibleSearchHits {
+			ids = append(ids, h.Symbol)
+		}
+		return ids
+	}
+	for pill, tags := range map[string][]string{"股票": {"股票"}, "期货": {"期货"}, "外汇": {"外汇"}, "加密货币": {"现货", "永续", "股票永续"}, "指数": {"指数"}, "债券": {"债券"}} {
+		ids := shown(pill)
+		if len(ids) == 0 {
+			t.Errorf("%s is empty", pill)
+		}
+		for _, id := range ids {
+			if tag := a.kindTag(id); !slices.Contains(tags, tag) {
+				t.Errorf("%s has %s, which is %s", pill, id, tag)
+			}
+		}
+	}
+	bonds := shown("债券")
+	for _, in := range market.Indices {
+		if market.IsTreasury(in.ID) && !slices.Contains(bonds, in.ID) {
+			t.Errorf("no %s among the bonds", in.ID)
+		}
+	}
+	if all := shown("股票"); !strings.HasPrefix(all[0], "US:") || !slices.ContainsFunc(all, market.IsPSE) {
+		t.Errorf("the stocks are not every country's, New York's first: %v", all)
+	}
+	if ph := shown("菲股"); !market.IsPSE(ph[0]) || slices.ContainsFunc(ph, func(id string) bool { return !market.IsPSE(id) }) {
+		t.Errorf("the Philippines': %v", ph)
+	}
+	if shown("菲股"); a.set.SearchKind != stockKind {
+		t.Errorf("picked again, the country leaves %q", a.set.SearchKind)
+	}
+	for _, v := range searchVenues { // no exchange is offered that the category has nothing of
+		if v.offers(bondKind) != (v.key == "FRED" || v.key == "Oanda") || v.key == "CBOE" && v.offers(stockKind) {
+			t.Errorf("%s: among the bonds %v, the stocks %v", v.key, v.offers(bondKind), v.offers(stockKind))
+		}
+	}
+}
+
 // A section added since the order was kept goes after the one it follows at
 // first: the perpetuals after the coins, forex after futures, Canadian stocks
 // after US stocks, then A shares, Hong Kong's, Korea's, Japan's, India's, Brazil's, the UK's,
@@ -186,11 +242,11 @@ func TestSearchGroups(t *testing.T) {
 func TestSectionOrderTakesNewSections(t *testing.T) {
 	a := testApp()
 	for _, c := range []struct{ kept, want []string }{
-		{nil, []string{"crypto", "perp", "futures", "fx", "us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
-		{[]string{"us", "crypto", "futures"}, []string{"us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "perp", "futures", "fx"}},
-		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
-		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "futures", "fx"}},
-		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "us", "ca", "cn", "crypto"}},
+		{nil, []string{"crypto", "perp", "futures", "fx", "us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "ph"}},
+		{[]string{"us", "crypto", "futures"}, []string{"us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "ph", "crypto", "perp", "futures", "fx"}},
+		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "ph"}},
+		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "ph", "crypto", "futures", "fx"}},
+		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "ph", "us", "ca", "cn", "crypto"}},
 	} {
 		a.set.Sections = c.kept
 		var got []string

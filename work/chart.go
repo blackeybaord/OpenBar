@@ -247,13 +247,13 @@ func (v *view) lock(w float32, n int, right float32, start bool) {
 }
 
 // A glide eases a mouse wheel's notches in: the zoom still to come, as its
-// logarithm, around x, and the DIPs still to pan, each frame taking
+// logarithm, around x and y, and the DIPs still to pan, each frame taking
 // 1-e^(-dt/glideTau) of them, the rest at once when too little is left to
 // see. last is the view the glide left: moved since by anything else, a
 // drag, a reset or another chart synced, the glide ends.
 type glide struct {
 	zoom float64
-	x    float32
+	x, y float32
 	pan  float32
 	at   time.Time
 	last view
@@ -320,6 +320,37 @@ func (s *prices) zoom(f, p float64, m axis) {
 	}
 	f = min(max((hi-lo)*f, least), most) / (hi - lo)
 	s.lo, s.hi = m.price(tp-(tp-lo)*f), m.price(tp+(hi-tp)*f)
+}
+
+// A ratioLock holds a chart's price-to-bar ratio: how far the price axis goes
+// over as many DIPs as a bar is wide, in prices or, Log, in decades. On with
+// no Ratio, the next frame takes the one it shows.
+type ratioLock struct {
+	On    bool    `json:",omitempty"`
+	Ratio float64 `json:",omitempty"`
+	Log   bool    `json:",omitempty"`
+}
+
+// ratio is the price-to-bar ratio of s with bars spacing DIPs apart.
+func (s prices) ratio(m axis, spacing float32) float64 {
+	return (m.t(s.hi) - m.t(s.lo)) / float64(m.band()) * float64(spacing)
+}
+
+// setRatio gives s the price-to-bar ratio r about its middle, within what
+// zoom allows but for the widest range, which would grow with each frame.
+func (s *prices) setRatio(r float64, m axis, spacing float32) {
+	lo, hi := m.t(s.lo), m.t(s.hi)
+	want := r * float64(m.band()) / float64(spacing)
+	if m.log {
+		want = min(max(want, 1e-5/math.Ln10), 8)
+	} else {
+		want = max(want, max(math.Abs(s.lo), math.Abs(s.hi))*1e-5)
+	}
+	if math.Abs(want-(hi-lo)) <= want*1e-9 { // rounding would repaint the chart for good
+		return
+	}
+	t := (lo + hi) / 2
+	s.lo, s.hi = m.price(t-want/2), m.price(t+want/2)
 }
 
 // pan moves the prices dy DIPs down the plot, following the pointer.
@@ -675,6 +706,9 @@ func searchAll(query string, pairs []market.Ticker, futures, stocks, found []mar
 	}
 	// A future's or a stock's: by its code, its Chinese names, its name.
 	marketRank := func(in market.Instrument, zh string) int {
+		if strings.Contains(words, ":") && strings.HasPrefix(strings.ToUpper(in.ID), words) { // PSE:NIKL, as OpenBar writes it
+			return min(len(in.ID)-len(words), 1)
+		}
 		r := rankOf(in.Code)
 		for _, a := range strings.Fields(zh) {
 			a = strings.ToUpper(a)

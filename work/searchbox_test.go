@@ -50,6 +50,7 @@ func TestSymbolSearchVenueFilters(t *testing.T) {
 		}
 	})
 	t.Run("browse and search perpetuals", func(t *testing.T) {
+		click(t, tt, "加密货币")
 		click(t, tt, "永续合约")
 		pickExchange(t, tt, "Bybit")
 		if !visible("BYBIT:BTCUSDT.P") || !visible("BYBIT:ETHUSDT.P") || visible("BTCUSDT.P") || visible("MEXC:BTCUSDT.P") {
@@ -633,10 +634,10 @@ func TestSearchAsksEastmoney(t *testing.T) {
 		t.Fatalf("asked %q", got)
 	}
 	// The A share Eastmoney found too, by what its name does not show, last
-	// and under its own heading.
+	// and with its exchange.
 	if hits := a.findings("测试科技", 5); len(hits) != 2 || hits[0].Symbol != "US:ZTST" || hits[1].Symbol != "SSE:600000" ||
-		!tt.HasText(" 测试科技") || a.after("US:ZTST") != " 测试科技" || !tt.HasText(" 浦发银行") || !tt.HasText("A股") {
-		t.Fatalf("found %v, shown %v %v %v, %q", hits, tt.HasText(" 测试科技"), tt.HasText(" 浦发银行"), tt.HasText("A股"), a.after("US:ZTST"))
+		!tt.HasText(" 测试科技") || a.after("US:ZTST") != " 测试科技" || !tt.HasText(" 浦发银行") || !tt.HasText("上交所") {
+		t.Fatalf("found %v, shown %v %v %v, %q", hits, tt.HasText(" 测试科技"), tt.HasText(" 浦发银行"), tt.HasText("上交所"), a.after("US:ZTST"))
 	}
 	a.setSearchQuery("ztst")
 	tt.Frame()
@@ -695,7 +696,7 @@ func TestSymbolSearchLook(t *testing.T) {
 	tt.Key(0, ui.KeyBackspace)
 	tt.Key(0, ui.KeyBackspace)
 	tt.Frame()
-	cats := []string{"全部", "永续合约", "期货", "美股"}
+	cats := []string{"全部", "股票", "期货", "债券"}
 	where := func() []ui.Rect {
 		var out []ui.Rect
 		for _, n := range cats {

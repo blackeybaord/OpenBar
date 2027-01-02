@@ -113,7 +113,7 @@ type variable struct {
 	hasInputSrc bool
 	inputSrc    int
 	init        expr   // initializer to re-evaluate in request.security
-	replay      []stmt // persistent declaration and its top-level updates
+	replay      []stmt // a global's declaration and the top-level statements that update it
 }
 
 type scope struct {
@@ -149,9 +149,12 @@ type compiler struct {
 	top      stmt // enclosing top-level statement
 	// outer is the scope around request.security, for its expression's
 	// compiler: see outerName.
-	outer   *scope
-	preRun  []func(*Machine)
-	inOuter map[string]bool
+	outer    *scope
+	outerTop stmt // the top-level statement request.security is in
+	preRun   []replayStep
+	replayed map[stmt]bool
+	inOuter  map[string]bool
+	order    map[stmt]int // the script's top-level statements, by place
 	// times are the places among Script.Times of the input.time's calls: one
 	// compiled again for request.security has the value of the script's.
 	times map[token]int
@@ -193,12 +196,13 @@ func Compile(src string) (*Script, error) {
 	if v := versionRE.FindStringSubmatch(src); v != nil {
 		s.Version, _ = strconv.Atoi(v[1])
 	}
-	c := &compiler{s: s, funcs: map[string]*funcS{}, methods: map[string][]*funcS{}, types: map[string]*udt{}, enums: map[string]*enumT{}, times: map[token]int{},
+	c := &compiler{s: s, funcs: map[string]*funcS{}, methods: map[string][]*funcS{}, types: map[string]*udt{}, enums: map[string]*enumT{}, times: map[token]int{}, order: map[stmt]int{},
 		global: &scope{vars: map[string]*variable{}}, lazy: s.Version >= 6, version: s.Version}
 	for name, f := range preludeFuncs() {
 		c.funcs[name] = f
 	}
-	for _, st := range body { // functions and types can be used before they are defined
+	for i, st := range body { // functions and types can be used before they are defined
+		c.order[st] = i
 		switch st := st.(type) {
 		case *funcS:
 			if st.method {
@@ -437,6 +441,10 @@ func (c *compiler) stmt(st stmt, sc *scope) (func(*Machine), error) {
 		if v.n != len(st.names) {
 			return nil, errAt(st.t, "右边有 %d 个值，左边是 %d 个变量", v.n, len(st.names))
 		}
+		var replay []stmt
+		if sc == c.global {
+			replay = []stmt{st}
+		}
 		slots := make([]int, len(st.names))
 		for i, n := range st.names {
 			if n.text == "_" {
@@ -448,11 +456,11 @@ func (c *compiler) stmt(st stmt, sc *scope) (func(*Machine), error) {
 			}
 			if v.textAt(i) {
 				slots[i] = c.newStr()
-				sc.vars[n.text] = &variable{k: kStr, slot: slots[i], tok: n}
+				sc.vars[n.text] = &variable{k: kStr, slot: slots[i], tok: n, replay: replay}
 				continue
 			}
 			slots[i] = c.newLocal(false)
-			sc.vars[n.text] = &variable{k: kFloat, slot: slots[i], tok: n}
+			sc.vars[n.text] = &variable{k: kFloat, slot: slots[i], tok: n, replay: replay}
 			if i < len(v.refs) {
 				sc.vars[n.text].ref = v.refs[i]
 			}
@@ -554,6 +562,10 @@ func (c *compiler) decl(st *declS, sc *scope) (func(*Machine), error) {
 	}
 	var konst *cx
 	var initExpr expr
+	var replay []stmt
+	if sc == c.global {
+		replay = []stmt{st}
+	}
 	if st.mode == "" && sc == c.global && !c.reassigned(st.name) {
 		initExpr = st.x
 		if v.konst && (v.k == kFloat || v.k == kStr) {
@@ -572,7 +584,7 @@ func (c *compiler) decl(st *declS, sc *scope) (func(*Machine), error) {
 		return func(m *Machine) { v.f(m) }, nil
 	case kStr:
 		slot := c.newStr()
-		sc.vars[st.name] = &variable{k: kStr, slot: slot, simple: v.simple && st.mode == "", tok: st.t, konst: konst, init: initExpr}
+		sc.vars[st.name] = &variable{k: kStr, slot: slot, simple: v.simple && st.mode == "", tok: st.t, konst: konst, init: initExpr, replay: replay}
 		if st.mode != "" {
 			init := c.newLocal(true)
 			return func(m *Machine) {
@@ -586,10 +598,7 @@ func (c *compiler) decl(st *declS, sc *scope) (func(*Machine), error) {
 	}
 	slot := c.newLocal(st.mode != "")
 	vr := &variable{k: kFloat, slot: slot, simple: v.simple && st.mode == "", ref: v.ref, tok: st.t, konst: konst,
-		hasInputSrc: v.hasInputSrc && st.mode == "", inputSrc: v.inputSrc, init: initExpr}
-	if sc == c.global && st.mode != "" {
-		vr.replay = []stmt{st}
-	}
+		hasInputSrc: v.hasInputSrc && st.mode == "", inputSrc: v.inputSrc, init: initExpr, replay: replay}
 	sc.vars[st.name] = vr
 	if st.mode != "" || vr.arr {
 		c.held = append(c.held, vr)
@@ -606,10 +615,24 @@ func (c *compiler) decl(st *declS, sc *scope) (func(*Machine), error) {
 	return func(m *Machine) { m.regs[slot] = v.f(m) }, nil
 }
 
+// updates notes that the top-level statement being compiled changes vr, or
+// what it refers to, for request.security to run it too.
+func (c *compiler) updates(vr *variable) {
+	if n := len(vr.replay); n > 0 && c.depth == 0 && c.top != nil && vr.replay[n-1] != c.top {
+		vr.replay = append(vr.replay, c.top)
+	}
+}
+
 func (c *compiler) assign(st *assignS, sc *scope) (func(*Machine), error) {
 	vr := sc.find(st.name)
 	if head, path, ok := strings.Cut(st.name, "."); ok && vr == nil && (sc.find(head) != nil || c.outer.find(head) != nil) {
 		return c.assignField(st, head, path, sc)
+	}
+	if vr == nil { // a replayed statement can update globals the request does not read
+		if _, _, err := c.outerName(st.t); err != nil {
+			return nil, err
+		}
+		vr = sc.find(st.name)
 	}
 	if vr == nil {
 		if isBuiltinName(st.name) {
@@ -624,10 +647,8 @@ func (c *compiler) assign(st *assignS, sc *scope) (func(*Machine), error) {
 	if err != nil {
 		return nil, err
 	}
-	if n := len(vr.replay); n > 0 && c.depth == 0 && vr.replay[n-1] != c.top {
-		vr.replay = append(vr.replay, c.top)
-	}
-	vr.simple = false
+	c.updates(vr)
+	vr.simple, vr.hasInputSrc = false, false
 	slot := vr.slot
 	if vr.k == kStr {
 		if v.k != kStr {

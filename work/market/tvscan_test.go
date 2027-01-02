@@ -31,6 +31,8 @@ func TestTVScanSnapshot(t *testing.T) {
 			fmt.Fprint(w, `{"data":[{"s":"HKEX:700","d":["700","Tencent Holdings Ltd","tencent","Technology Services",340,-0.7,3.1e12,1.7e9,5e6,6e9,11.7,2.4,-43]}]}`)
 		case "/china/scan":
 			fmt.Fprint(w, `{"data":[{"s":"SZSE:300750","d":["300750","宁德时代","contemporary-amperex-technology","Producer Manufacturing",400,0.5,1.8e12,9e9,2e7,4e9,25,6,30]}]}`)
+		case "/philippines/scan":
+			fmt.Fprint(w, `{"data":[{"s":"PSE:ICT","d":["ICT","International Container Terminal Services, Inc.","int-l-container-terminals","Transportation",800.5,1.33,1.6e12,1.05e9,1.3e6,9e8,22.7,14.5,41.3]}]}`)
 		case "/coin/scan":
 			fmt.Fprint(w, `{"data":[
 				{"s":"CRYPTO:BTCUSD","d":["BTC","Bitcoin","crypto/XTVCBTC",90000,0.24,9e11,3e10]},
@@ -59,10 +61,13 @@ func TestTVScanSnapshot(t *testing.T) {
 	if cn, _ := s.Snapshot(ctx, BoardCN, 500); len(cn) != 1 || cn[0].ID != "SZSE:300750" || cn[0].Name != "宁德时代" {
 		t.Errorf("A shares %+v", cn)
 	}
+	if ph, _ := s.Snapshot(ctx, BoardPH, 300); len(ph) != 1 || ph[0].ID != "PSE:ICT" || ph[0].Sector != "Transportation" {
+		t.Errorf("the Philippines %+v, want PSE:ICT", ph)
+	}
 	if coins, _ := s.Snapshot(ctx, BoardCrypto, 150); len(coins) != 1 || coins[0].ID != "BTCUSDT" || coins[0].Cap != 9e11 {
 		t.Errorf("coins %+v, want BTC alone", coins)
 	}
-	if want := []string{"/america/scan[0 500]", "/hongkong/scan[0 300]", "/china/scan[0 500]", "/coin/scan[0 150]"}; !slices.Equal(asked, want) {
+	if want := []string{"/america/scan[0 500]", "/hongkong/scan[0 300]", "/china/scan[0 500]", "/philippines/scan[0 300]", "/coin/scan[0 150]"}; !slices.Equal(asked, want) {
 		t.Errorf("asked %q", asked)
 	}
 }

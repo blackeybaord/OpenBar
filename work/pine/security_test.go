@@ -282,3 +282,111 @@ func TestSecurityMissingData(t *testing.T) {
 	m = s.Run(m, chart, nil, 0, env)
 	wantPlot(t, m, 0, map[int]float64{23: 100, 47: 101})
 }
+
+// An array or an object of the script's own that the expression gives is
+// the chart's to read and change, as it was on the requested bar; what the
+// script's own statements put in one is put in on the longer bars too.
+func TestSecurityCollections(t *testing.T) {
+	for _, c := range []struct {
+		name, src string
+		want      [][]float64
+	}{
+		{"aliases in objects", `type level
+    float price
+    string tag
+    array<float> samples
+values() =>
+    var a = array.new<level>()
+    var x = level.new(0, "level", array.new<float>())
+    x.price := close
+    x.samples.push(close)
+    if a.size() == 0
+        a.push(x)
+        a.push(x)
+    a
+r = request.security("", "120", values())
+if not na(r)
+    r.get(0).samples.push(999)
+plot(na(r) ? na : r.get(0).price)
+plot(na(r) ? na : r.get(1).samples.size())
+plot(na(r) ? na : str.length(r.get(0).tag))`, [][]float64{{na, 2, 2, 4, 4, 6}, {na, 2, 2, 3, 3, 4}, {na, 5, 5, 5, 5, 5}}},
+		{"texts in a tuple", `[a, b] = request.security("", "120", [array.from(close), array.from(str.tostring(close))])
+plot(na(a) ? na : a.last())
+plot(na(b) ? na : str.tonumber(b.last()))`, [][]float64{{na, 2, 2, 4, 4, 6}, {na, 2, 2, 4, 4, 6}}},
+		{"statements in order", `type bar
+    float c
+var a = array.new<float>()
+var o = bar.new(0)
+n = 0
+[p, q] = if close > 0
+    a.push(close)
+    n := n + 1
+    [close, open]
+else
+    [0, 0]
+a.set(0, p * 10)
+o.c := close
+b = array.from(1)
+b.push(2)
+plot(request.security("", "120", a.size()))
+plot(request.security("", "120", a.first() + n))
+plot(request.security("", "120", o.c))
+plot(request.security("", "120", b.size()))`, [][]float64{{na, 1, 1, 2, 2, 3}, {na, 21, 21, 41, 41, 61}, {na, 2, 2, 4, 4, 6}, {na, 2, 2, 2, 2, 2}}},
+		{"a parameter after the globals it reads", `higher(src) => request.security("", "120", src)
+base = close * 2
+value = base + 1
+plot(higher(value))`, [][]float64{{na, 5, 5, 9, 9, 13}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, m := run(t, "//@version=6\nindicator(\"x\")\n"+c.src, closes(1, 2, 3, 4, 5, 6))
+			for j, want := range c.want {
+				checkPlot(t, m, j, want...)
+			}
+		})
+	}
+}
+
+// Ticks of the newest bar give what a run from the first bar gives.
+func TestSecurityCollectionsLive(t *testing.T) {
+	s, err := Compile(`//@version=6
+indicator("x")
+var a = array.new<float>()
+a.push(close)
+r = request.security("", "120", a)
+e = request.security("ETHUSDT", "60", a)
+plot(na(r) ? na : r.sum())
+plot(na(e) ? na : e.sum())
+if not na(r)
+    r.push(999)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chart := ramp(20, hourMs, 10)
+	env := extEnv(map[string][]market.Bar{"ETHUSDT 60": ramp(20, hourMs, 100)}, nil)
+	var m *Machine
+	for n := 3; n <= len(chart); n++ {
+		for range 2 {
+			chart[n-1].C += 0.5
+			m = s.Run(m, chart[:n], nil, n-1, env)
+			compareMachines(t, m, s.Run(nil, chart[:n], nil, 0, env))
+		}
+	}
+}
+
+func TestSecurityCollectionsRefused(t *testing.T) {
+	for _, src := range []string{
+		`x = request.security("", "120", line.new(0, close, 1, close))`,
+		"var a = array.new<float>()\nif close > 0\n    a.push(close)\n    x = request.security(\"\", \"120\", a.size())", // the request is in what it would replay
+	} {
+		if _, err := Compile("//@version=6\nindicator(\"x\")\n" + src); err == nil || !strings.Contains(err.Error(), "request.security") {
+			t.Errorf("%s: %v", src, err)
+		}
+	}
+	s, err := Compile("//@version=6\nindicator(\"x\")\nr = request.security(\"\", \"120\", array.new<float>(2000, close))\nplot(close)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := s.Run(nil, ramp(1200, hourMs, 1), nil, 0, extEnv(nil, nil)); m.Err == nil {
+		t.Error("kept more values than the limit")
+	}
+}

@@ -188,25 +188,28 @@ func (a *application) shadeSessions(p *ui.Painter, plot ui.Rect, bars []market.B
 }
 
 // drawExtended is the pre-market or after-hours price as a dashed line
-// across the chart and its label on the price axis, while the candles do
-// not show it themselves (RTH, or days).
-func (a *application) drawExtended(p *ui.Painter, plot ui.Rect, axisX float32, y func(float64) float32, mid func(float32) float32, px, size float32, priceText func(float64) string) {
+// across the chart, while the candles do not show it themselves (RTH, or
+// days). It returns the price's label.
+func (a *application) drawExtended(p *ui.Painter, plot ui.Rect, y func(float64) float32, mid func(float32) float32, px, size float32, priceText func(float64) string) []axisLabel {
 	q, ok := a.extQuote(a.symbol)
 	if !ok || a.eth() || a.replay.active {
-		return
+		return nil
 	}
 	yy := mid(y(q.Price))
 	if yy < plot.Y || yy > plot.Y+plot.H {
-		return
+		return nil
 	}
 	col := sessionColor(q.Session)
-	dash(p, plot.X, yy, plot.X+plot.W, yy, px, col, "")
 	tag := span(sessionName(q.Session), size, col, 600)
-
-	w, _ := paintTextSize(p, 0, tag)
-	label(p, plot.X+plot.W-w-8, yy-9, tag, alignStart)
-	p.Fill(ui.Rect{X: plot.X + plot.W, Y: yy - 10, W: a.axisWidth(), H: 20}, col, 2)
-	label(p, axisX, yy, span(priceText(q.Price), size+0.5, onColor(col), 600), alignStart)
+	price := valueLabel(p, plot.X+plot.W, a.axisWidth(), yy, col, span(priceText(q.Price), size+0.5, onColor(col), 600))
+	paint := price.paint
+	price.paint = func(ly float32) {
+		dash(p, plot.X, yy, plot.X+plot.W, yy, px, col, "")
+		w, _ := paintTextSize(p, 0, tag)
+		label(p, plot.X+plot.W-w-8, yy-9, tag, alignStart)
+		paint(ly)
+	}
+	return []axisLabel{price}
 }
 
 // extDetail is the market's detail's line of its pre-market or after-hours

@@ -157,3 +157,18 @@ log.info(str.format("'{0}' ''"))
 		t.Fatalf("logs = %+v", m.Logs)
 	}
 }
+
+// A large number, as a bar's time, is written as it is.
+func TestLargeNumberText(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("x")
+log.info(str.tostring(timestamp("01 Jan 2024 13:30 +0000")))
+log.info(str.tostring(-1704115800000))
+log.info(str.tostring(0.123456789))
+log.info(str.tostring(1e301))`, closes(1))
+	for i, want := range []string{"1704115800000", "-1704115800000", "0.12345679", "1" + strings.Repeat("0", 301)} {
+		if got := m.Logs[i].Msg; got != want {
+			t.Errorf("log %d = %s, want %s", i, got, want)
+		}
+	}
+}

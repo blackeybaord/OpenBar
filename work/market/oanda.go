@@ -667,8 +667,13 @@ var oandaIndices = map[string]bool{
 	"SPX500": true, "TWIX": true, "UK100": true, "US2000": true, "US30": true, "US400": true,
 }
 
-// oandaKind is the section the search parts a market into: a pair, an index
-// or a commodity. What it cannot tell apart stays OANDA's own.
+// oandaBonds are the CFDs that track a government bond.
+var oandaBonds = map[string]bool{
+	"DE10YB": true, "UK10YB": true, "USB02Y": true, "USB05Y": true, "USB10Y": true, "USB30Y": true,
+}
+
+// oandaKind is the section the search parts a market into: a pair, an index,
+// a bond or a commodity. What it cannot tell apart stays OANDA's own.
 func oandaKind(in oandaInstrument) string {
 	switch in.Type {
 	case "CURRENCY":
@@ -676,8 +681,11 @@ func oandaKind(in oandaInstrument) string {
 	case "METAL":
 		return "oanda_commodity"
 	case "CFD":
-		if code, _, _ := strings.Cut(in.Name, "_"); oandaIndices[code] {
+		switch code, _, _ := strings.Cut(in.Name, "_"); {
+		case oandaIndices[code]:
 			return "oanda_index"
+		case oandaBonds[code]:
+			return "oanda_bond"
 		}
 		return "oanda_commodity"
 	}

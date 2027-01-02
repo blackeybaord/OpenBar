@@ -249,6 +249,9 @@ func (c *compiler) assignField(st *assignS, head, path string, sc *scope) (func(
 	if v, err = fit(f, v, st.t); err != nil {
 		return nil, err
 	}
+	if vr := sc.find(head); vr != nil {
+		c.updates(vr)
+	}
 	id := recv.f
 	if f.str {
 		if st.op != ":=" && st.op != "+=" {

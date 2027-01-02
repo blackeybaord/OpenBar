@@ -165,7 +165,7 @@ type shownChart struct {
 }
 
 // tabItem is t as its item has it: its name and the charts its layout shows,
-// without their bar size, zoom or right margin, which stay each machine's own,
+// without their bar size, zoom, ratio lock or right margin, which stay each machine's own,
 // or the watchlist beside them and the saved layout they are, which each
 // machine picks.
 func tabItem(t tabSettings) tabSettings {
@@ -174,6 +174,7 @@ func tabItem(t tabSettings) tabSettings {
 	for i := range t.Charts {
 		t.Charts[i].Indicators = append([]indicator{}, t.Charts[i].Indicators...)
 		t.Charts[i].Interval, t.Charts[i].Spacing, t.Charts[i].Offset = "", 0, nil
+		t.Charts[i].RatioLock = ratioLock{}
 	}
 	return t
 }
@@ -1263,7 +1264,8 @@ func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 				if !joins {
 					cs.Interval = kept.Interval
 				}
-				cs.Spacing, cs.Offset = kept.Spacing, kept.Offset
+				cs.Spacing, cs.Offset, cs.RatioLock = kept.Spacing, kept.Offset, kept.RatioLock
+				ts.Charts[j].RatioLock = cs.RatioLock
 				ts.Charts[j].Interval, ts.Charts[j].Spacing, ts.Charts[j].Offset = cs.Interval, cs.Spacing, cs.Offset
 			}
 			fresh := newCell(cloneChart(cs), a.set.Chart)

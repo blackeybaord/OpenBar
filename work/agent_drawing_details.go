@@ -278,6 +278,8 @@ func drawingStyleApplicable(kind, field string) bool {
 		return hasLabels(kind)
 	case "stats":
 		return kind == "trend" || kind == "ray" || isRange(kind) || hasLevels(kind) && !isFibTime(kind) || isPosition(kind)
+	case "length":
+		return kind == "cross"
 	case "startHead", "endHead":
 		return kind == "path"
 	case "color2":
@@ -340,6 +342,7 @@ func describeDrawingStyleSchema(schema map[string]any) {
 	descriptions := map[string]string{
 		"color":       "Primary line, shape or text color; profit color for positions, rising color for ranges. Empty restores the tool/theme default.",
 		"width":       "Stroke width in device-independent pixels; 0 uses the minimum width of 1.",
+		"length":      "Cross line only: length of each of its two lines in device-independent pixels, centred on its point; 0 runs them across the whole chart.",
 		"text":        "Drawing text or arrow label. This content is not saved in tool defaults.",
 		"size":        "Text, level label, range readout or arrow size in device-independent pixels. 0 uses the tool default (text 14, levels 11, range 12, arrow 18).",
 		"locked":      "Prevents moving this drawing; global drawing lock also applies. Not saved in tool defaults.",

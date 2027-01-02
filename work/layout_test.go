@@ -378,7 +378,8 @@ func TestSyncGroups(t *testing.T) {
 }
 
 // The crosshair on one chart shows on the others at its time, the price
-// too on one of the same market, unless the layout does not sync it.
+// too on one of the same market and the height on another, unless the layout
+// does not sync it.
 func TestSyncCrosshair(t *testing.T) {
 	a := layoutApp("3v", [2]string{"BTCUSDT", "15m"}, [2]string{"ETHUSDT", "1d"})
 	tt := newTester(a, true)
@@ -422,6 +423,16 @@ func TestSyncCrosshair(t *testing.T) {
 	}
 	if !found {
 		t.Error("no crosshair down the second chart")
+	}
+	// Across the ETH chart at the same height, its own price on the label.
+	eth, found := a.cells[2], false
+	for x := int(eth.bounds.X) + 4; x < int(eth.bounds.X+eth.plotW)-4 && !found; x++ {
+		for dy := -1; dy <= 1; dy++ {
+			found = found || colorNear(img.At(x, int(eth.bounds.Y+a.cross.down*eth.plotH)+dy), cross)
+		}
+	}
+	if !found {
+		t.Error("no crosshair across the chart of another market")
 	}
 	a.set.Sync.Crosshair = false
 	a.on(a.cells[1], func() {

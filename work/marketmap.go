@@ -84,7 +84,7 @@ type mktBoard struct {
 	n          int // the largest asked for
 }
 
-var mktBoards = []mktBoard{{"", "美股", 500}, {"cn", "A股", 500}, {"hk", "港股", 300}, {"crypto", "加密货币", 150}}
+var mktBoards = []mktBoard{{"", "美股", 500}, {"cn", "A股", 500}, {"hk", "港股", 300}, {"ph", "菲股", 300}, {"crypto", "加密货币", 150}}
 
 type mktChoice struct {
 	key, label string
@@ -356,8 +356,8 @@ func (a *application) fetchBoard(ctx context.Context, board string) ([]market.St
 		return nil, err
 	}
 	stocks, tvErr := a.tv.Snapshot(ctx, b, n)
-	if tvErr == nil {
-		return stocks, nil
+	if tvErr == nil || b == market.BoardPH { // which Eastmoney lacks
+		return stocks, tvErr
 	}
 	return a.east.Snapshot(ctx, b, n)
 }
@@ -883,6 +883,8 @@ func stockPrice(s market.Stock) string {
 	switch {
 	case strings.HasPrefix(s.ID, "HKEX:"):
 		return strconv.FormatFloat(s.Last, 'f', 3, 64)
+	case market.IsPSE(s.ID):
+		return formatPrice(s.Last, decimals(market.PSETick(s.Last)))
 	case strings.Contains(s.ID, ":"):
 		return strconv.FormatFloat(s.Last, 'f', 2, 64)
 	}

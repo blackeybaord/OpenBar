@@ -585,6 +585,14 @@ func (c *compiler) arrayCall(name string, recv *cx, x *callX, sc *scope) (cx, er
 		return cx{}, errAt(x.t, "%s 的第一个参数要是数组", fn)
 	}
 	id := a[0]
+	switch name {
+	case "push", "concat", "pop", "set", "clear", "shift", "remove", "sort", "fill", "reverse", "insert", "unshift":
+		for _, v := range c.global.vars {
+			if v.k == kFloat && v.slot == id.histSlot-1 {
+				c.updates(v)
+			}
+		}
+	}
 	rest, err := c.arrayArgs(x, id.elem, op.params, a[1:])
 	if err != nil {
 		return cx{}, err

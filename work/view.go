@@ -1145,7 +1145,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				manual      bool
 			}
 			scaleControls := modelValue(a, func() scaleSelection {
-				return scaleSelection{a.set.Chart.Buttons, a.set.Chart.Scale, cl.scale.manual}
+				return scaleSelection{a.set.Chart.Buttons, a.set.Chart.Scale, !cl.autoScale()}
 			})
 			ui.DynamicOn(scaleControls.Get, func(_ scaleSelection) {
 				a.on(cl, func() { a.scaleButtons(k, nearAxis) })
@@ -1254,6 +1254,25 @@ func (a *application) latestButton(k palette, steps *ui.Signal[float32]) {
 	b.OnClick(a.showLatest)
 }
 
+// onChartView moves cl's view by change, given how many bars there are, as a
+// drag would: the charts synced to it follow, and older bars come near the
+// first one.
+func (a *application) onChartView(cl *cell, change func(n int)) {
+	a.on(cl, func() {
+		bs, _ := a.displayBars()
+		n := len(bs)
+		if n == 0 {
+			return
+		}
+		change(n)
+		a.clampView(&a.view, a.plotW, n)
+		a.syncTime()
+		cl.repaintData()
+		a.syncChart()
+		a.publishUI()
+	})
+}
+
 // showLatest goes back to the newest bar, the zoom and the prices as they are.
 func (a *application) showLatest() {
 	a.gotoAt, a.leftAt = 0, 0
@@ -1277,7 +1296,7 @@ func (a *application) scaleButtons(k palette, near *ui.Signal[bool]) {
 	var auto, log ui.Element
 	buttons := ui.Row().Key("scale-buttons").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(3), mygostyle.Bottom((timeH-20)/2), mygostyle.Width(func() float32 { return cl.axisWidth() - 6 }), mygostyle.Height(20), mygostyle.Gap(2))
 	buttons.Children(func() {
-		auto = cornerButton(k, "自动", "价格轴跟着 K 线自动缩放", !a.scale.manual)
+		auto = cornerButton(k, "自动", "价格轴跟着 K 线自动缩放", a.autoScale())
 		log = cornerButton(k, "对数", "对数坐标", st.Scale == "log")
 	})
 	if st.Buttons == "" {
@@ -1289,15 +1308,7 @@ func (a *application) scaleButtons(k palette, near *ui.Signal[bool]) {
 			return 0
 		}))
 	}
-	auto.OnClick(func() {
-		if a.scale.manual {
-			a.scale = prices{}
-		} else {
-			a.manualScale()
-		}
-		a.publishUI()
-		a.cell.repaintData()
-	})
+	auto.OnClick(a.toggleAutoScale)
 	log.OnClick(func() {
 		st.Scale = map[bool]string{true: "", false: "log"}[st.Scale == "log"]
 		a.clearCompareAutoPct()
@@ -1347,21 +1358,11 @@ func (a *application) zoomBar(k palette, chart ui.Element, near *ui.Signal[bool]
 	action := func(button ui.Element, change func(n int)) {
 		button.OnClick(func() {
 			a.setActive(slices.Index(a.cells, cl))
-			a.on(cl, func() {
-				bars, _ := a.displayBars()
-				n := len(bars)
-				if n == 0 {
-					return
-				}
-				change(n)
-				a.clampView(&a.view, a.plotW, n)
-				a.syncTime()
-				cl.chartEl.Repaint()
-			})
+			a.onChartView(cl, change)
 		})
 	}
-	action(in, func(n int) { a.view.zoom(zoomPerNotch, a.plotW/2, a.plotW, n, a.widest()) })
-	action(out, func(n int) { a.view.zoom(1/zoomPerNotch, a.plotW/2, a.plotW, n, a.widest()) })
+	action(in, func(n int) { a.zoomTime(zoomPerNotch, a.plotW/2, a.plotH/2, n) })
+	action(out, func(n int) { a.zoomTime(1/zoomPerNotch, a.plotW/2, a.plotH/2, n) })
 	action(back, func(int) { a.view.pan(a.view.spacing) })
 	action(on, func(int) { a.view.pan(-a.view.spacing) })
 	action(reset, func(int) { a.resetView() })
@@ -1457,19 +1458,25 @@ func (a *application) chartMenu(m *ui.Menu, price float64, x, y float32) {
 	}
 	m.Item(lang.T("全屏")).ID("fullscreen").Checked(a.chartWindow.fullScreen).OnClick(a.toggleFullScreen)
 	m.Separator()
-	m.Item(lang.T("自动缩放价格")).ID("autoscale").Checked(!a.scale.manual).OnClick(func() {
-		if a.scale.manual {
-			a.scale = prices{}
-		} else {
-			a.manualScale()
-		}
+	m.Item(lang.T("自动缩放价格")).ID("autoscale").Checked(a.autoScale()).OnClick(a.toggleAutoScale)
+	lockLabel := lang.T("锁定价格/K 线比率")
+	if r := a.scaleRatio(); r > 0 {
+		lockLabel = lang.F("锁定价格/K 线比率（%s）", scaleRatioText(r))
+	}
+	m.Item(lockLabel).ID("lock-ratio").Checked(a.lock.On).OnClick(func() {
+		a.lockRatio(!a.lock.On)
+		a.save()
 		a.publishUI()
-		a.cell.repaintData()
 	})
 	m.Item(lang.T("仅缩放 K 线")).ID("price-only").Checked(st.PriceOnly).OnClick(func() {
 		st.PriceOnly = !st.PriceOnly
 		a.save()
 		a.cell.repaintData()
+	})
+	m.Item(lang.T("不重叠标签")).ID("spread-labels").Checked(st.SpreadLabels).OnClick(func() {
+		st.SpreadLabels = !st.SpreadLabels
+		a.save()
+		a.publishUI()
 	})
 	for _, o := range scaleModes {
 		m.Item(lang.F("%s坐标", lang.T(o.label))).ID("scale-" + o.key).Checked(st.Scale == o.key).OnClick(func() {
@@ -1609,7 +1616,7 @@ func (a *application) chartInput(ev ui.PointerEvent) bool {
 		a.dragX, a.dragY = ev.X, ev.Y
 		if a.drag == dragAxis {
 			m := a.axis
-			a.scale.zoom(math.Exp(float64(dy)/axisDrag), a.scale.at(m.h*(m.top+m.bottom)/2, m), m)
+			a.zoomPrices(math.Exp(float64(dy)/axisDrag), m.h*(m.top+m.bottom)/2, n)
 			return true
 		}
 		a.view.pan(dx)
@@ -1658,9 +1665,9 @@ func (a *application) chartScroll(ev ui.ScrollEvent, now time.Time) bool {
 		a.view.pan(-ev.DX)
 		a.clampView(&a.view, a.plotW, len(bars))
 	case sideways:
-		a.wheel(1, ev.X, -ev.DX, now)
+		a.wheel(1, ev.X, ev.Y, -ev.DX, now)
 	default:
-		a.wheel(f, ev.X, 0, now)
+		a.wheel(f, ev.X, ev.Y, 0, now)
 	}
 	return true
 }
@@ -1675,13 +1682,12 @@ func (a *application) chartZoom(x, y float32, f float64) bool {
 	}
 	switch {
 	case x <= a.plotW:
-		a.view.zoom(float32(f), x, a.plotW, n, a.widest())
-		a.clampView(&a.view, a.plotW, n)
+		a.zoomTime(float32(f), x, y, n)
 	case y < a.plotH:
 		if !a.manualScale() {
 			return false
 		}
-		a.scale.zoom(1/f, a.scale.at(y, a.axis), a.axis)
+		a.zoomPrices(1/f, y, n)
 	default:
 		pn, ok := a.paneAt(y)
 		if !ok {
@@ -1695,14 +1701,90 @@ func (a *application) chartZoom(x, y float32, f float64) bool {
 	return true
 }
 
-// wheel eases in a mouse wheel's notch: a zoom by f around x, or a pan of
+// zoomTime zooms the bars by f around x and, their ratio locked, the prices
+// around height y by as much as the bars took.
+func (a *application) zoomTime(f, x, y float32, n int) {
+	was := a.view.spacing
+	a.view.zoom(f, x, a.plotW, n, a.widest())
+	a.clampView(&a.view, a.plotW, n)
+	if a.lock.On && a.scale.hi > a.scale.lo { // no prices until a frame fits them
+		a.scale.zoom(float64(was/a.view.spacing), a.scale.at(y, a.axis), a.axis)
+	}
+}
+
+// zoomPrices widens the price axis by f around height y and, their ratio
+// locked, the bars with it, the right edge staying.
+func (a *application) zoomPrices(f float64, y float32, n int) {
+	if a.lock.On {
+		a.zoomTime(float32(1/f), a.plotW, y, n)
+		return
+	}
+	a.scale.zoom(f, a.scale.at(y, a.axis), a.axis)
+}
+
+// scaleRatio is the chart's price-to-bar ratio, locked or as the last frame
+// showed it; 0 before one has.
+func (a *application) scaleRatio() float64 {
+	if a.lock.Ratio > 0 || a.shown.hi <= a.shown.lo {
+		return a.lock.Ratio
+	}
+	return a.shown.ratio(a.axis, a.view.spacing)
+}
+
+// scaleRatioText writes a ratio with 4 decimals, more for a small one.
+func scaleRatioText(r float64) string {
+	s := strconv.FormatFloat(r, 'f', max(4, 3-int(math.Floor(math.Log10(r)))), 64)
+	return strings.TrimRight(strings.TrimRight(s, "0"), ".")
+}
+
+// lockRatio locks the chart's price-to-bar ratio where it is, or lets go of
+// it, the prices staying as they are.
+func (a *application) lockRatio(on bool) {
+	l := ratioLock{}
+	if on {
+		l = ratioLock{On: true, Ratio: a.scaleRatio(), Log: a.axis.log}
+	}
+	a.putLock(l)
+}
+
+// putLock gives l to the chart, and to those it syncs the price scale with.
+func (a *application) putLock(l ratioLock) {
+	src := a.cell
+	for _, c := range a.cells[:a.shownCells()] {
+		if c == src || a.set.Sync.PriceScale && c.syncGroup == src.syncGroup {
+			c.lock = l
+			c.repaintData()
+		}
+	}
+}
+
+// autoScale is whether the prices fit themselves to the bars in sight.
+func (c *cell) autoScale() bool { return !c.scale.manual && !c.lock.On }
+
+// toggleAutoScale fits the prices to the bars in sight, their ratio no longer
+// locked, or holds them where they are.
+func (a *application) toggleAutoScale() {
+	if a.autoScale() {
+		a.manualScale()
+	} else {
+		a.scale = prices{}
+		if a.lock.On {
+			a.putLock(ratioLock{})
+			a.save()
+		}
+	}
+	a.publishUI()
+	a.cell.repaintData()
+}
+
+// wheel eases in a mouse wheel's notch: a zoom by f around x and y, or a pan of
 // dx, added to what the glide has still to do unless the view moved since.
-func (a *application) wheel(f float64, x, dx float32, at time.Time) {
+func (a *application) wheel(f float64, x, y, dx float32, at time.Time) {
 	g := &a.glide
 	if !g.moving() || a.view != g.last || g.tau != 0 {
 		*g = glide{at: at}
 	}
-	g.zoom, g.x, g.pan, g.last = g.zoom+math.Log(f), x, g.pan+dx, a.view
+	g.zoom, g.x, g.y, g.pan, g.last = g.zoom+math.Log(f), x, y, g.pan+dx, a.view
 }
 
 // glideStep moves the chart its glide's step at now, the charts synced to
@@ -1728,7 +1810,7 @@ func (a *application) glideStep(now time.Time, still bool) bool {
 	dz, dp := g.zoom*k, g.pan*float32(k)
 	g.zoom, g.pan, g.at = g.zoom-dz, g.pan-dp, now
 	if dz != 0 {
-		a.view.zoom(float32(math.Exp(dz)), g.x, a.plotW, n, a.widest())
+		a.zoomTime(float32(math.Exp(dz)), g.x, g.y, n)
 	}
 	a.view.pan(dp)
 	a.clampView(&a.view, a.plotW, n)
@@ -1936,7 +2018,7 @@ func (a *application) watchButton(t *ui.Theme, k palette) {
 // results lists what the symbol search finds; picking one shows it, a
 // button on its row watching it. The search shows the first few of each
 // section, the section with the best match first; a category or an exchange
-// picked shows all of it, up to searchWhole.
+// picked shows all of it, up to searchWhole, which the stocks' countries share.
 const (
 	searchPeek  = 4
 	searchWhole = 100
@@ -1971,6 +2053,9 @@ func (a *application) results(t *ui.Theme, k palette) {
 	n := searchPeek
 	if f.kind != "" || f.exchange != "" {
 		n = searchWhole
+	}
+	if f.kind == stockKind { // every country's, some of each
+		n = max(searchPeek, searchWhole/max(len(groups), 1))
 	}
 	shown := a.visibleSearchHits[:0]
 	for _, g := range groups {

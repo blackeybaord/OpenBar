@@ -2,6 +2,7 @@
 package market
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -80,6 +81,8 @@ func send(c *http.Client, req *http.Request) ([]byte, error) {
 		se := &StatusError{Code: res.StatusCode, Text: fmt.Sprintf("%s: %.300s", res.Status, body), RetryAfter: retryAfter(res.Header)}
 		if se.Throttled() {
 			se.RetryAfter = se.restFor()
+		} else if bytes.HasPrefix(bytes.TrimSpace(body), []byte("<")) { // a web page, for no one to read on a chart
+			se.Text = res.Status
 		}
 		noteThrottle(c, req.URL.Host, se)
 		return nil, se

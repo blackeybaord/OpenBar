@@ -1233,7 +1233,9 @@ func numText(v float64) string {
 	if math.IsNaN(v) {
 		return "NaN"
 	}
-	return strconv.FormatFloat(math.Round(v*1e8)/1e8, 'f', -1, 64)
+	// Rounded to 8 places as text: v*1e8 is inexact for a large v, as a time.
+	r, _ := strconv.ParseFloat(strconv.FormatFloat(v, 'f', 8, 64), 64)
+	return strconv.FormatFloat(r, 'f', -1, 64)
 }
 
 func extreme(w []float64, sign float64) float64 {

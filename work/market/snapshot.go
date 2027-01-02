@@ -16,6 +16,7 @@ const (
 	BoardUS Board = "us" // NASDAQ, NYSE and AMEX, sectors GICS's
 	BoardCN Board = "cn" // Shanghai and Shenzhen A shares, industries Shenwan's
 	BoardHK Board = "hk" // Hong Kong's main board and GEM
+	BoardPH Board = "ph" // the Philippine Stock Exchange, TradingView's alone
 	// BoardCrypto is the coins by market cap, TradingView's alone: its IDs
 	// are Binance's USDT markets.
 	BoardCrypto Board = "crypto"

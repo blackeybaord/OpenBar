@@ -174,12 +174,13 @@ func TestGateSearchFilter(t *testing.T) {
 	}
 	tt := newTester(a, true)
 	click(t, tt, "切换品种")
+	click(t, tt, "加密货币")
 	click(t, tt, "永续合约")
 	pickExchange(t, tt, "Gate")
 	if !symbolRowShown(t, a, tt, "GATE:BTC_USDT.P") || !symbolRowShown(t, a, tt, "GATE:ETH_USDT.P") || symbolRowShown(t, a, tt, "BTCUSDT.P") {
 		t.Fatal("the Gate filter did not show its perpetuals alone")
 	}
-	click(t, tt, "加密货币")
+	click(t, tt, "现货")
 	pickExchange(t, tt, "Gate")
 	if !symbolRowShown(t, a, tt, "GATE:BTC_USDT") || !symbolRowShown(t, a, tt, "GATE:ETH_USDT") || symbolRowShown(t, a, tt, "GATE:BTC_USDT.P") {
 		t.Fatal("the Gate filter did not show its spot pairs alone")
@@ -217,13 +218,14 @@ func TestHyperliquidSearchFilter(t *testing.T) {
 	}
 	tt := newTester(a, true)
 	click(t, tt, "切换品种")
+	click(t, tt, "加密货币")
 	click(t, tt, "永续合约")
 	pickExchange(t, tt, "Hyperliquid")
 	if !symbolRowShown(t, a, tt, "HYPERLIQUID:BTCUSDC.P") || !symbolRowShown(t, a, tt, "HYPERLIQUID:kPEPEUSDC.P") || symbolRowShown(t, a, tt, "BYBIT:BTCUSDT.P") {
 		t.Fatal("the Hyperliquid filter did not show its perpetuals alone")
 	}
 	shot(t, tt, "search-hyperliquid")
-	click(t, tt, "加密货币")
+	click(t, tt, "现货")
 	click(t, tt, lang.T("选择交易所"))
 	if _, ok := tt.Find(lang.F("交易所：%s", "Hyperliquid")); ok {
 		t.Fatal("a Hyperliquid filter among the spot pairs")

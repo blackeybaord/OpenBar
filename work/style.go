@@ -45,11 +45,14 @@ type style struct {
 	// first shows, in place of scaling itself to the bars in sight.
 	HoldScale bool   `json:",omitempty"`
 	Buttons   string // the 自动 and 对数 switches: "" while the pointer is on the axis, "always", "never"
-	NoOverlap bool
-	LastPrice string // "" label and line, "value", "line", "none"
-	IndValues bool   // the indicators' newest values on the axes
-	Countdown bool
-	HighLow   bool // the highest and lowest prices in sight, labeled on the price axis
+	NoOverlap bool   // no round price where a label covers it
+	// SpreadLabels moves the labels on the price axes apart where they would
+	// cover one another.
+	SpreadLabels bool   `json:",omitempty"`
+	LastPrice    string // "" label and line, "value", "line", "none"
+	IndValues    bool   // the indicators' newest values on the axes
+	Countdown    bool
+	HighLow      bool // the highest and lowest prices in sight, labeled on the price axis
 	// HighLowMarks labels them beside their bars, at the tips of the wicks,
 	// as TradingView and 同花顺 do.
 	HighLowMarks bool

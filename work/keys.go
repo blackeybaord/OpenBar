@@ -260,6 +260,8 @@ var (
 	keyPickCancel = fixedKey{name: "取消选择起点", keys: []ui.KeyShortcut{chord(0, ui.KeyEscape)}}
 	keyDayBefore  = fixedKey{name: "前一天", keys: []ui.KeyShortcut{chord(0, ui.KeyLeft), chord(0, ui.KeyPageUp)}}
 	keyDayAfter   = fixedKey{name: "后一天", keys: []ui.KeyShortcut{chord(0, ui.KeyRight), chord(0, ui.KeyPageDown)}}
+	keyChartLeft  = fixedKey{name: "左移一根K线", keys: []ui.KeyShortcut{chord(0, ui.KeyLeft)}}
+	keyChartRight = fixedKey{name: "右移一根K线", keys: []ui.KeyShortcut{chord(0, ui.KeyRight)}}
 )
 
 // fixedGroup is a section of the fixed keys on the 快捷键 page.
@@ -285,6 +287,7 @@ func init() {
 		{"画线", []fixedKey{keyDrawEsc, keyPointsEnd, keyEndPath, keyDelete, keyUndo, keyRedo, keyCopy, keyPaste}},
 		{"回放", []fixedKey{keyReplayStep, keyReplayBack, keyPickCancel}},
 		{"分时图", []fixedKey{keyDayBefore, keyDayAfter}},
+		{"图表", []fixedKey{keyChartLeft, keyChartRight}},
 	}
 }
 

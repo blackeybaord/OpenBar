@@ -35,6 +35,8 @@ type cell struct {
 	renkoBox         float64
 	renkoWicks       bool
 	beforeBars       *barStyle // saves during settings preview keep the original chart
+	beforeScale      prices    // the price axis and its lock as the settings opened
+	beforeLock       ratioLock
 	schedKey         scheduleKey
 	schedCache       market.Schedule
 	bars             []market.Bar
@@ -59,12 +61,13 @@ type cell struct {
 	stream           int
 	drag             int // dragNone, dragChart…
 	dragX, dragY     float32
-	dragPane         int64  // the indicator whose pane, or its price axis, is dragged
-	sep              int    // the pane whose top line is dragged
-	scale            prices // the price axis as set: automatic unless scaled by hand
-	shown            prices // the prices the last frame showed
-	axis             axis   // how the last frame laid them out
-	scaleMode        string // the scale the prices were set by hand on
+	dragPane         int64     // the indicator whose pane, or its price axis, is dragged
+	sep              int       // the pane whose top line is dragged
+	scale            prices    // the price axis as set: automatic unless scaled by hand
+	lock             ratioLock // whether the axis keeps to the bars' width
+	shown            prices    // the prices the last frame showed
+	axis             axis      // how the last frame laid them out
+	scaleMode        string    // the scale the prices were set by hand on
 	homeShown        float32
 	axisWide         *ui.Signal[float32]
 	funding          market.Funding // the perpetual on the chart's, once in
@@ -177,6 +180,7 @@ func newCell(cs chartSettings, st style) *cell {
 		symbol: cs.Symbol, interval: cs.Interval, syncGroup: cs.SyncGroup, indicators: cs.Indicators, compares: compares,
 		barType: cs.Type, renkoBox: cs.RenkoBox, renkoWicks: cs.RenkoWicks,
 		indCollapsed: cs.IndCollapsed, barsHidden: cs.BarsHidden, compareAutoPct: cs.CompareAutoPct,
+		lock: cs.RatioLock,
 		view: view{spacing: zoom, offset: offset}, awayZoom: zoom,
 		scaleMode: st.Scale, homeShown: float32(st.RightBars),
 		series: map[int64]*series{}, paneViews: map[int64]*paneView{}, textBox: map[int64]ui.Rect{},
@@ -210,14 +214,15 @@ func (c *cell) saved() chartSettings {
 		o := c.view.offset
 		offset = &o
 	}
-	bars := c.barStyle()
+	bars, lock := c.barStyle(), c.lock
 	if c.beforeBars != nil {
-		bars = *c.beforeBars
+		bars, lock = *c.beforeBars, c.beforeLock
 	}
 	return chartSettings{Symbol: c.symbol, Interval: c.interval, Indicators: c.indicators, Compares: compares,
 		barStyle:     bars,
 		SyncGroup:    c.syncGroup,
-		IndCollapsed: c.indCollapsed, BarsHidden: c.barsHidden, CompareAutoPct: c.compareAutoPct, Spacing: spacing, Offset: offset}
+		IndCollapsed: c.indCollapsed, BarsHidden: c.barsHidden, CompareAutoPct: c.compareAutoPct,
+		RatioLock: lock, Spacing: spacing, Offset: offset}
 }
 
 func (c *cell) barStyle() barStyle {
