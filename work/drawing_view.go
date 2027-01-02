@@ -87,7 +87,7 @@ type scheduleKey struct {
 // schedule is the active chart's trading-session bar schedule, cached on the
 // cell until the symbol, bar size, session hours, or chart type changes.
 func (a *application) schedule() market.Schedule {
-	renko := a.set.Chart.Type == "renko"
+	renko := a.chartType() == "renko"
 	key := scheduleKey{a.symbol, a.interval, a.eth(), a.rth(), renko}
 	if key == a.schedKey {
 		return a.schedCache
@@ -134,7 +134,7 @@ func (a *application) newID() int64 {
 // pickTool takes up a tool, or puts it down when it is the one in hand.
 func (a *application) pickTool(kind string) {
 	defer a.publishUI()
-	a.creating, a.sel, a.indSel = nil, 0, 0
+	a.creating, a.sel, a.indSel, a.pointInd = nil, 0, 0, 0
 	if a.tool == kind {
 		kind = ""
 	}
@@ -1046,8 +1046,8 @@ func (a *application) drawingBar(t *ui.Theme, k palette) {
 
 // drawingBarRow is the bar itself, items in it.
 func (a *application) drawingBarRow(k palette, items func()) {
-	chart := a.cell.chartEl
-	ui.Row().Key("drawing-bar").Style(s.MinHeight(38), s.MaxWidth(func() float32 { return max(0, chart.Size().Get().Width-axisW) }), s.Wrap(true), s.Padding(3, 6), s.Gap(4), s.Align(s.Center), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)})).Children(items)
+	cl, chart := a.cell, a.cell.chartEl
+	ui.Row().Key("drawing-bar").Style(s.MinHeight(38), s.MaxWidth(func() float32 { return max(0, chart.Size().Get().Width-cl.axisWidth()) }), s.Wrap(true), s.Padding(3, 6), s.Gap(4), s.Align(s.Center), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)})).Children(items)
 }
 
 func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool drawTool, grip func()) {
@@ -1245,7 +1245,9 @@ func (a *application) drawingShortcuts() {
 	if a.modalOpen() || a.typing() {
 		return
 	}
-	if (a.creating != nil || a.tool != "" || a.sel != 0 || a.indSel != 0 || a.ruler.state != rulerOff || a.stratPick != nil) && !a.replay.picking {
+	if a.picksPoints() {
+		keyPointsEnd.on(a.endPoints)
+	} else if (a.creating != nil || a.tool != "" || a.sel != 0 || a.indSel != 0 || a.ruler.state != rulerOff || a.stratPick != nil) && !a.replay.picking {
 		keyDrawEsc.on(func() {
 			a.pickStrategyTrade(nil)
 			a.putDown()

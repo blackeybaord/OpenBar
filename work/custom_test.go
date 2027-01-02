@@ -511,6 +511,33 @@ func TestEditorAsksBeforeLosingWork(t *testing.T) {
 	}
 }
 
+// The trash of a script in 我的脚本 asks again, then moves the file to the
+// trash and takes the script off the list and the chart (#388).
+func TestScriptListTrash(t *testing.T) {
+	a, dir := customApp(t)
+	write(t, filepath.Join(dir, "双均线.pine"), crossScript)
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, true)
+	k, _ := kindOf("pine:双均线")
+	a.addIndicator(k)
+	before := trashFile
+	trashFile = os.Remove
+	t.Cleanup(func() { trashFile = before })
+	tt := newTester(a, true)
+	click(t, tt, "指标")
+	click(t, tt, "我的脚本")
+	shot(t, tt, "scripts")
+	click(t, tt, "删除脚本 双均线")
+	shot(t, tt, "scripts-armed")
+	if customs["pine:双均线"] == nil {
+		t.Fatal("deleted at the first click")
+	}
+	click(t, tt, "删除脚本 双均线")
+	if _, err := os.Stat(filepath.Join(dir, "双均线.pine")); err == nil || tt.HasText("双均线") || len(a.indicators) != 0 {
+		t.Fatalf("still there: file %v, indicators %+v", err == nil, a.indicators)
+	}
+}
+
 // A script's display, set by a 显示 switch among its inputs, leaves its plot
 // and background off the chart and the price scale until the switch is on;
 // an input with display = display.none stays out of the legend.

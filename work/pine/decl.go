@@ -3,6 +3,7 @@ package pine
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -110,11 +111,21 @@ func compileIndicator(c *compiler, a []cx, x *callX) (cx, error) {
 func inputFn(kind string) *bfn {
 	params := []string{"defval", "title", "minval", "maxval", "step", "options", "tooltip", "type", "display", "group", "inline"}
 	switch kind {
-	case "bool", "color", "source", "fixed", "time":
+	case "time", "price":
+		params = []string{"defval", "title", "tooltip", "inline", "group", "confirm", "display"}
+	case "bool", "color", "source", "fixed":
 		params = []string{"defval", "title", "tooltip", "display", "group", "inline"}
 	case "string", "timeframe", "enum":
 		params = []string{"defval", "title", "options", "tooltip", "display", "group", "inline"}
 	}
+	b := inputWith(kind, params)
+	if kind == "int" || kind == "float" {
+		b.byOptions = inputWith(kind, []string{"defval", "title", "options", "tooltip", "inline", "group", "confirm", "display"})
+	}
+	return b
+}
+
+func inputWith(kind string, params []string) *bfn {
 	return &bfn{params: params, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 		get := func(n string) cx {
 			for i, p := range params {
@@ -129,6 +140,9 @@ func inputFn(kind string) *bfn {
 			return cx{}, errAt(x.t, "%s 少了默认值", x.fn)
 		}
 		k := kind
+		if k == "price" {
+			k = "float"
+		}
 		if t := get("type"); given(t) && t.k == kStr { // version 4's input(…, type = input.integer)
 			k = map[string]string{"integer": "int", "float": "float", "bool": "bool", "source": "source", "string": "string", "color": "color", "resolution": "timeframe"}[t.ks]
 		}
@@ -153,6 +167,10 @@ func inputFn(kind string) *bfn {
 		}
 		in.Group, _ = konstStr(get("group"), "")
 		in.Inline, _ = konstStr(get("inline"), "")
+		if kind == "time" || kind == "price" {
+			confirm, _ := konstNum(get("confirm"), 0)
+			in.Confirm = truth(confirm)
+		}
 		if title == "" && in.Inline == "" { // one on a line of others goes by theirs
 			title = lang.F("参数 %d", len(c.s.Inputs)+1)
 		}
@@ -469,10 +487,15 @@ func compilePlot(c *compiler, a []cx, x *callX) (cx, error) {
 	s.plotColors = append(s.plotColors, col.kv)
 	c.s.Plots = append(c.s.Plots, p)
 	j := len(c.s.Plots) - 1
-	series, lw, off := a[0], a[3], or(a[7], 0)
+	series, lw, off, ls := a[0], a[3], or(a[7], 0), or(a[15], LineSolid)
 	if !off.simple {
 		return cx{}, errAt(a[7].tok, "offset 要是固定的数")
 	}
+	if !ls.simple {
+		return cx{}, errAt(a[15].tok, "linestyle 要是固定的，如 plot.linestyle_dashed")
+	}
+	// TradingView leaves the other styles solid.
+	styled := slices.Contains([]int{StyleLine, StyleLineBr, StyleStep, StyleArea}, p.Style)
 	return cx{k: kPlot, id: j, f: func(m *Machine) float64 {
 		m.Plots[j][m.i] = series.f(m)
 		if !s.uniformPlots[j] {
@@ -483,6 +506,9 @@ func compilePlot(c *compiler, a []cx, x *callX) (cx, error) {
 			m.PlotOffset[j] = int(math.Round(off.f(m)))
 			if given(lw) {
 				m.PlotWidth[j] = lw.f(m)
+			}
+			if styled {
+				m.PlotLine[j] = int(ls.f(m))
 			}
 		}
 		return nan
@@ -784,6 +810,7 @@ func init() {
 		"plot.style_stepline_diamond": StyleStep, "plot.style_steplinebr": StyleStepBr, "plot.style_histogram": StyleHistogram,
 		"plot.style_columns": StyleColumns, "plot.style_circles": StyleCircles, "plot.style_cross": StyleCross,
 		"plot.style_area": StyleArea, "plot.style_areabr": StyleAreaBr,
+		"plot.linestyle_solid": LineSolid, "plot.linestyle_dashed": LineDashed, "plot.linestyle_dotted": LineDotted,
 		"hline.style_solid": LineSolid, "hline.style_dashed": LineDashed, "hline.style_dotted": LineDotted,
 		"display.none": 0, "display.all": displayAll, "display.data_window": 2, "display.pane": DisplayPane,
 		"display.price_scale": DisplayPriceScale, "display.status_line": DisplayStatusLine,

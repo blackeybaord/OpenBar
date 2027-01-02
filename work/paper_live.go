@@ -263,7 +263,7 @@ func (a *application) paperBar(t *ui.Theme, k palette) {
 	}, func() {
 		if a.set.Paper.On && a.trades() && !a.replay.active && !a.replay.picking {
 			owner := a.cell
-			ui.DynamicOn(func() bool { return owner.chartEl.Size().Get().Width-axisW < 820 }, func(compact bool) {
+			ui.DynamicOn(func() bool { return owner.chartEl.Size().Get().Width-owner.axisWidth() < 820 }, func(compact bool) {
 				a.on(owner, func() { a.buildPaperBar(t, k, compact) })
 			})
 		}

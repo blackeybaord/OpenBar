@@ -281,10 +281,10 @@ func (a *application) editorButtons(t *ui.Theme, k palette, ed *scriptEditor) {
 			k, _ := kindOf(key)
 			ed.message = lang.F("已保存到 %s", filepath.Base(k.custom))
 			if add {
-				if !onChart && k.broken == "" {
-					a.addIndicator(k)
-				}
 				a.leaveEditor()
+				if !onChart && k.broken == "" {
+					a.addByHand(k)
+				}
 			}
 		}
 		ui.Button(lang.T("保存")).Label(lang.T("保存指标")).OnClick(func() {

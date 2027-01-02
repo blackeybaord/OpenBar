@@ -17,9 +17,6 @@ import (
 // string is the default of each choice, and an unset color follows the theme.
 type style struct {
 	// 商品
-	Type                                   string  // "" candles, "hollow", "heikin", "renko", "bars", "line", "area", "baseline", "footprint"
-	RenkoBox                               float64 `json:",omitempty"` // Renko brick size; 0 for automatic ATR(14)
-	RenkoWicks                             bool    `json:",omitempty"` // Renko bricks show how far the price went the other way
 	Up, Down                               hexColor
 	Body, Borders, Wick                    bool
 	BorderUp, BorderDown, WickUp, WickDown hexColor // unset, the body's
@@ -65,11 +62,13 @@ type style struct {
 	Background              hexColor
 	VertGrid, HorzGrid      bool
 	VertColor, HorzColor    hexColor
-	Breaks                  bool     // a line where each day begins, on bars under a day
+	Breaks                  bool     // a line where each day's bar opens, on shorter bars
 	BreakColor              hexColor // unset, the theme's
 	BreakStyle              string   // "" dashed, "dotted", "solid"
 	BreakWidth              int      // in pixels, 1–4
-	BreakZone               string   // when a day begins: "" midnight in the chart's zone, "utc" midnight UTC, as Binance's daily bars
+	HourBreaks, Hour4Breaks breakLine
+	WeekBreaks, MonthBreaks breakLine
+	BreakZone               string // when a day begins for the changes: "" midnight in the chart's zone, "utc" midnight UTC, as Binance's daily bars
 	Cross                   hexColor
 	CrossStyle              string // "" dashed, "dotted", "solid"
 	Watermark               bool
@@ -104,6 +103,38 @@ type style struct {
 	TabWidth float64 `json:",omitempty"`
 }
 
+// breakLine is the separators of a period other than the day, whose own are
+// style's Breaks, BreakColor, BreakStyle and BreakWidth.
+type breakLine struct {
+	On    bool
+	Color hexColor
+	Style string
+	Width int
+}
+
+// A separator is the lines where each bar of the interval key opens.
+type separator struct {
+	key, label string
+	on         *bool
+	color      *hexColor
+	style      *string
+	width      *int
+}
+
+// separators are st's, the longest period first.
+func (st *style) separators() []separator {
+	of := func(key, label string, b *breakLine) separator {
+		return separator{key, label, &b.On, &b.Color, &b.Style, &b.Width}
+	}
+	return []separator{
+		of("1M", "1 个月", &st.MonthBreaks),
+		of("1w", "1 周", &st.WeekBreaks),
+		{"1d", "1 天", &st.Breaks, &st.BreakColor, &st.BreakStyle, &st.BreakWidth},
+		of("4h", "4 小时", &st.Hour4Breaks),
+		of("1h", "1 小时", &st.HourBreaks),
+	}
+}
+
 // tabWidths are the tab widths the settings offer, "" the default.
 var tabWidths = []option{{"120", "窄"}, {"", "标准"}, {"220", "宽"}, {"280", "很宽"}}
 
@@ -121,6 +152,7 @@ func defaultStyle() style {
 		Title: true, Values: true, Change: true, VolumeValue: true, Logo: true, IndTitles: true, IndInputs: true, IndLegendValues: true,
 		NoOverlap: true, IndValues: true, Countdown: true, HighLowMarks: true, Weekday: true, DateFormat: "2006-01-02",
 		VertGrid: true, HorzGrid: true, BreakWidth: 1, TextSize: 12, TopMargin: 8, BottomMargin: 22, RightBars: 6,
+		HourBreaks: breakLine{Width: 1}, Hour4Breaks: breakLine{Width: 1}, WeekBreaks: breakLine{Width: 1}, MonthBreaks: breakLine{Width: 1},
 		WatchH: 220, WatchW: watchW, WatchDetail: true, WatchDetailH: detailH,
 	}
 }
@@ -128,14 +160,6 @@ func defaultStyle() style {
 // fix puts back what a damaged file leaves out of range.
 func (st *style) fix() {
 	d := defaultStyle()
-	switch st.Type {
-	case "", "hollow", "heikin", "renko", "bars", "line", "area", "baseline", "footprint":
-	default:
-		st.Type = ""
-	}
-	if st.RenkoBox < 0 || math.IsNaN(st.RenkoBox) || math.IsInf(st.RenkoBox, 0) {
-		st.RenkoBox = 0
-	}
 	if st.TextSize < 9 || st.TextSize > 16 {
 		st.TextSize = d.TextSize
 	}
@@ -154,8 +178,10 @@ func (st *style) fix() {
 	if st.DateFormat == "" {
 		st.DateFormat = d.DateFormat
 	}
-	if st.BreakWidth < 1 || st.BreakWidth > 4 {
-		st.BreakWidth = d.BreakWidth
+	for _, sep := range st.separators() {
+		if *sep.width < 1 || *sep.width > 4 {
+			*sep.width = 1
+		}
 	}
 	switch st.Watchlist {
 	case "", "bottom", "window", "hidden":
@@ -316,7 +342,7 @@ func (st style) loc() *time.Location {
 	return l
 }
 
-// breakLoc is the zone whose midnight begins a day for the day lines.
+// breakLoc is the zone whose midnight begins a day for the changes.
 func (st style) breakLoc() *time.Location {
 	if st.BreakZone == "utc" {
 		return time.UTC

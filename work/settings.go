@@ -286,12 +286,28 @@ type autoRunState struct {
 	Edit        *autoRunSettings `json:",omitempty"` // per-run settings for the next arm; credentials are never stored
 }
 
+type barStyle struct {
+	Type       string  `json:",omitempty"`
+	RenkoBox   float64 `json:",omitempty"` // 0 uses ATR(14)
+	RenkoWicks bool    `json:",omitempty"`
+}
+
+func (b *barStyle) fix() {
+	if !slices.ContainsFunc(chartTypes, func(o option) bool { return b.Type == o.key }) {
+		b.Type = ""
+	}
+	b.RenkoBox = max(0, b.RenkoBox)
+}
+
 // chartSettings are a chart's: its market, its bars, its indicators and its comparisons.
 type chartSettings struct {
 	Symbol string
 	// Interval is the bar size shown; it is this machine's own: see
 	// intervalPrefix.
-	Interval   string `json:",omitempty"`
+	Interval string `json:",omitempty"`
+	barStyle
+	// SyncGroup is the key of the chart's group in chartGroups: see syncSettings.
+	SyncGroup  string `json:",omitempty"`
 	Indicators []indicator
 	Compares   []compareSpec `json:",omitempty"`
 	// IndCollapsed folds away the rows of the indicators over the candles;
@@ -460,6 +476,7 @@ func parseSettings(data []byte) settings {
 	var legacy struct {
 		Unadjusted bool
 		Adjustment *market.PriceAdjustment
+		Chart      barStyle
 	}
 	json.Unmarshal(data, &legacy)
 	if legacy.Adjustment == nil && legacy.Unadjusted {
@@ -471,6 +488,30 @@ func parseSettings(data []byte) settings {
 		s.Charts = []chartSettings{{Symbol: saved.Symbol, Interval: saved.Interval, Indicators: saved.Indicators}}
 	}
 	s.Charts = s.Charts[:min(len(s.Charts), maxCells)]
+	if lc := legacy.Chart; lc != (barStyle{}) {
+		adopt := func(charts []chartSettings) {
+			for i := range charts {
+				cs := &charts[i]
+				if cs.Type == "" {
+					cs.Type = lc.Type
+				}
+				if cs.RenkoBox == 0 {
+					cs.RenkoBox = lc.RenkoBox
+				}
+				cs.RenkoWicks = cs.RenkoWicks || lc.RenkoWicks
+			}
+		}
+		adopt(s.Charts)
+		for _, t := range s.Tabs {
+			adopt(t.Charts)
+		}
+		for _, w := range s.Windows {
+			adopt(w.Charts)
+		}
+		for _, w := range s.Workspaces {
+			adopt(w.Charts)
+		}
+	}
 	for i := range s.Charts {
 		s.Charts[i].fix()
 	}
@@ -555,6 +596,10 @@ func (cs *chartSettings) fix() {
 	}
 	if cs.Offset != nil && *cs.Offset < 0 {
 		cs.Offset = nil // a view of the past opens at the newest bar
+	}
+	cs.barStyle.fix()
+	if !slices.ContainsFunc(chartGroups, func(g flagColor) bool { return g.key == cs.SyncGroup }) {
+		cs.SyncGroup = ""
 	}
 }
 

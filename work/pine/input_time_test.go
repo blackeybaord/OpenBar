@@ -15,7 +15,7 @@ a = input.int(1, "A")
 t1 = input.time(timestamp(2025, 1, 1, 0, 0), "T1", tooltip = "how", group = "G")
 b = input.int(2, "B")
 session = input.session("0930-1600", "S")
-t2 = input.time(timestamp("2025-01-01 00:00"), "T2")
+t2 = input.time(timestamp("2025-01-01 00:00"), "T2", confirm = true)
 plot(a * 10 + b)
 plot(t1)
 plot(t2)
@@ -30,7 +30,7 @@ plot(request.security(syminfo.tickerid, "D", t2))
 		t.Fatalf("inputs %+v", s.Inputs)
 	}
 	ts := s.Times()
-	if len(ts) != 2 || ts[0].Title != "T1" || ts[0].At != 1 || ts[0].Tooltip != "how" || ts[0].Group != "G" || ts[1].Title != "T2" || ts[1].At != 2 {
+	if len(ts) != 2 || ts[0].Title != "T1" || ts[0].At != 1 || ts[0].Tooltip != "how" || ts[0].Group != "G" || ts[1].Title != "T2" || ts[1].At != 2 || ts[0].Confirm || !ts[1].Confirm {
 		t.Fatalf("times %+v", ts)
 	}
 	ny, err := time.LoadLocation("America/New_York")

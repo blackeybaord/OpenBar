@@ -68,7 +68,7 @@ func (a *application) favSize() (float32, float32) {
 // off the price axis and the time axis on the right and at the bottom.
 func (a *application) favRoom() (float32, float32) {
 	w, h := a.favSize()
-	return max(a.area.W-axisW-w, 0), max(a.area.H-timeH-h, 0)
+	return max(a.area.W-a.axisWidth()-w, 0), max(a.area.H-timeH-h, 0)
 }
 
 // favAt is the bar's top left in the chart, on whole DIPs so its icons draw
@@ -163,7 +163,7 @@ func (a *application) floatingBar(t *ui.Theme, k palette, key string, fx, fy *fl
 			pos.Set(ui.Point{X: float32(*fx), Y: float32(*fy)}) // the others follow at the drop, as saving publishes
 		})
 	}
-	ui.Column().Key(key+"-lane").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(axisW), s.Bottom(timeH+12)).PassThrough(true).Children(func() {
+	ui.Column().Key(key+"-lane").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(a.cell.axisWidth), s.Bottom(timeH+12)).PassThrough(true).Children(func() {
 		top = ui.Box().Key(key + "-top").Style(s.Grow(func() float32 { return pos.Get().Y })).PassThrough(true)
 		ui.Row().Key(key + "-row").PassThrough(true).Children(func() {
 			left = ui.Box().Key(key + "-left").Style(s.Grow(func() float32 { return pos.Get().X })).PassThrough(true)
@@ -183,7 +183,7 @@ func (a *application) favOn() bool {
 // favShown is whether the bar floats over the charts: on, not kept in the
 // top bar, over the active chart's bars.
 func (a *application) favShown() bool {
-	return a.chartWindow == a.mainWindow() && a.favOn() && !a.set.FavTop && a.area.W > axisW && len(a.activeCell().bars) > 0
+	return a.chartWindow == a.mainWindow() && a.favOn() && !a.set.FavTop && a.area.W > a.axisWidth() && len(a.activeCell().bars) > 0
 }
 
 // favRect is the bar in the window, as the last frame laid the charts out;

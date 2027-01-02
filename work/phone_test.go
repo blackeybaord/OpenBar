@@ -81,7 +81,7 @@ func TestPhoneChartReachesTheEdges(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		shot(t, tt, "phone-island-"+c.name)
-		if r := a.chartEl.Bounds(); r.X != 0 || r.X+r.W != c.right || a.plotW != c.right-axisW {
+		if r := a.chartEl.Bounds(); r.X != 0 || r.X+r.W != c.right || a.plotW != c.right-a.axisWidth() {
 			t.Errorf("island %s: the chart is at %+v, its bars %v wide, want 0 to %v", c.name, r, a.plotW, c.right)
 		}
 		if r := findBounds(t, tt, "切换品种"); r.X < 62 {
@@ -97,6 +97,65 @@ func TestPhoneChartReachesTheEdges(t *testing.T) {
 	tt.Frame()
 	if r := a.chartEl.Bounds(); r.X != 0 || r.W != 440 {
 		t.Errorf("upright the chart is at %+v", r)
+	}
+}
+
+// Upright a phone's price axis is as wide as its prices, the chart having the
+// rest, and holds still as the chart moves.
+func TestPhonePriceAxisFitsItsPrices(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	w := a.axisWidth()
+	if w > 72 || a.plotW != 393-w {
+		t.Fatalf("the axis is %v wide, the bars %v", w, a.plotW)
+	}
+	a.view.offset = -300
+	a.publishUI()
+	tt.Frame()
+	if a.axisWidth() != w {
+		t.Fatalf("scrolled back the axis went from %v to %v", w, a.axisWidth())
+	}
+	for i := range a.bars {
+		b := &a.bars[i]
+		b.O, b.H, b.L, b.C = b.O/500, b.H/500, b.L/500, b.C/500
+	}
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
+	if a.axisWidth() >= w || a.plotW != 393-a.axisWidth() {
+		t.Fatalf("at prices of 160 the axis is %v wide, the bars %v", a.axisWidth(), a.plotW)
+	}
+}
+
+// The arrows in the chart's bottom corners go through the watchlist, the zoom
+// kept, clear of the axes and of the button to the newest bar.
+func TestPhoneStepsThroughTheWatchlist(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	a.view.spacing, a.view.offset = 12, -40
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
+	shot(t, tt, "phone-steps")
+	chart, latest := a.chartEl.Bounds(), findBounds(t, tt, "回到最新")
+	for _, label := range []string{"上一个自选品种", "下一个自选品种"} {
+		r := findBounds(t, tt, label)
+		if r.H < 44 || meets(r, latest) || r.X+r.W > chart.X+a.plotW || r.Y+r.H > chart.Y+chart.H-timeH {
+			t.Errorf("%s is at %+v, the chart at %+v, the newest bar's button at %+v", label, r, chart, latest)
+		}
+	}
+	first := a.symbol
+	click(t, tt, "下一个自选品种")
+	if syms := a.shownSyms(); a.symbol != syms[1] || a.view.spacing != 12 {
+		t.Fatalf("next: %s, a bar %v wide; the watchlist is %v", a.symbol, a.view.spacing, syms)
+	}
+	click(t, tt, "上一个自选品种")
+	if a.symbol != first {
+		t.Fatalf("back: %s, want %s", a.symbol, first)
+	}
+	a.set.Watch = []string{first}
+	a.publishUI()
+	tt.Frame()
+	if _, ok := tt.Find("下一个自选品种"); ok {
+		t.Error("the arrows show with one market in the watchlist")
 	}
 }
 
@@ -242,6 +301,34 @@ func TestPhoneMoreMenuReachesTheTools(t *testing.T) {
 		tt.Frame()
 		if !opened(a) {
 			t.Errorf("%s: picked in the menu, nothing opened", label)
+		}
+	}
+}
+
+// The menu has what the desktop's ETH and RTH do, for a market with the two.
+func TestPhoneMoreMenuSwitchesSessions(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	for _, c := range []struct {
+		symbol, label string
+		on            func() bool
+	}{
+		{"US:AAPL", "显示盘前盘后", func() bool { return a.set.StocksETH }},
+		{"CME:NQ", "显示夜盘", func() bool { return !a.set.FuturesRTH }},
+	} {
+		a.open(c.symbol, "5m")
+		a.publishUI()
+		tt.Frame()
+		was := c.on()
+		if err := tt.Click("更多功能"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		shot(t, tt, "phone-session-"+c.symbol[:2])
+		if err := tt.Click(c.label); err != nil {
+			t.Fatalf("%s: %v", c.symbol, err)
+		}
+		if c.on() == was || !a.loading {
+			t.Errorf("%s: the hours did not switch", c.symbol)
 		}
 	}
 }

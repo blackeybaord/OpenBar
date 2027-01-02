@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
+	"candle/market"
 )
 
 // A chartSnapshot is the chart shown, to hand to someone else: its market,
@@ -32,6 +33,8 @@ type chartSnapshot struct {
 	Symbol     string            `json:"symbol"`
 	Interval   string            `json:"interval"`
 	Type       string            `json:"type,omitempty"`
+	RenkoBox   float64           `json:"renkoBox,omitempty"`
+	RenkoWicks bool              `json:"renkoWicks,omitempty"`
 	Indicators []indicator       `json:"indicators,omitempty"`
 	Scripts    map[string]string `json:"scripts,omitempty"` // by file name in the indicators folder
 	Drawings   []drawing         `json:"drawings,omitempty"`
@@ -63,10 +66,13 @@ var shareIcon = svg("<circle cx='4' cy='8' r='2'/><circle cx='12' cy='3.5' r='2'
 // shareSnapshot is the active chart as a chartSnapshot.
 func (a *application) shareSnapshot() chartSnapshot {
 	sn := chartSnapshot{App: bundleApp, Kind: snapshotKind, Version: snapshotVersion,
-		Symbol: a.symbol, Interval: a.interval, Type: a.set.Chart.Type,
+		Symbol: a.symbol, Interval: a.interval, Type: a.chartType(),
 		Indicators: cloneChart(chartSettings{Indicators: a.indicators}).Indicators,
 		Drawings:   slices.Clone(a.set.Drawings[a.symbol]),
 		Notes:      slices.Clone(a.set.Notes[a.symbol]),
+	}
+	if sn.Type == "renko" {
+		sn.RenkoBox, sn.RenkoWicks = a.renkoBox, a.renkoWicks
 	}
 	for _, ind := range sn.Indicators {
 		k := customs[ind.Kind]
@@ -193,9 +199,13 @@ func (a *application) applySnapshot(sn chartSnapshot) (kept []string, err error)
 	a.indicators = fixIndicators(cloneChart(chartSettings{Indicators: sn.Indicators}).Indicators)
 	clear(a.series)
 	clear(a.paneViews)
-	if sn.Type != a.set.Chart.Type {
-		a.set.Chart.Type = sn.Type
-		a.set.Chart.fix()
+	bars := barStyle{sn.Type, sn.RenkoBox, sn.RenkoWicks}
+	bars.fix()
+	if !market.IsTreasury(sn.Symbol) {
+		a.barType = bars.Type
+		if bars.Type == "renko" {
+			a.renkoBox, a.renkoWicks = bars.RenkoBox, bars.RenkoWicks
+		}
 	}
 	ds := slices.Clone(a.set.Drawings[sn.Symbol])
 	for _, d := range sn.Drawings {

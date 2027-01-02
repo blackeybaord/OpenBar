@@ -26,6 +26,7 @@ var (
 	gearIcon    = svg("<path d='M4.5 1.938h7L15 8l-3.5 6.062h-7L1 8z'/><circle cx='8' cy='8' r='2.5'/>")
 	lookIcon    = svg("<circle cx='8' cy='8' r='5.5'/><path d='M8 2.5a5.5 5.5 0 0 1 0 11z' fill='currentColor'/>")
 	scaleIcon   = svg("<path d='M2.5 2v11.5H14'/><path d='m5 10 3-3 2 2 3.5-4.5'/>")
+	sepIcon     = svg("<path d='M3 2.5v11M13 2.5v11'/><path d='M8 2.5v11' stroke-dasharray='2 2'/>")
 	chartIcon   = svg("<rect x='2.5' y='2.5' width='11' height='11' rx='1.5'/><path d='M2.5 8h11M8 2.5v11'/>")
 	dataIcon    = svg("<path d='M3 4.5c0-1.2 2.5-2 5-2s5 .8 5 2-2.5 2-5 2-5-.8-5-2z'/><path d='M3 4.5v3c0 1.2 2.5 2 5 2s5-.8 5-2v-3'/><path d='M3 7.5v3c0 1.2 2.5 2 5 2s5-.8 5-2v-3'/>")
 	cacheIcon   = svg("<rect x='2' y='3' width='12' height='3.5' rx='1'/><path d='M3 6.5V12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6.5M6.5 9.5h3'/>")
@@ -46,6 +47,7 @@ var settingsPages = []struct {
 	{"外观", lookIcon, (*application).lookPage, (*application).resetStyle},
 	{"K线", candleIcon, (*application).candlesPage, (*application).resetStyle},
 	{"图表", chartIcon, (*application).chartPage, (*application).resetStyle},
+	{"分隔线", sepIcon, (*application).separatorsPage, (*application).resetStyle},
 	{"坐标", scaleIcon, (*application).scalesPage, (*application).resetStyle},
 	{"数据源", dataIcon, (*application).dataPage, nil},
 	{"网络", networkIcon, (*application).networkPage, nil},
@@ -62,6 +64,7 @@ func (a *application) resetStyle() {
 	theme := a.set.Chart.Theme
 	a.set.Chart = defaultStyle()
 	a.set.Chart.Theme = theme
+	a.activeCell().putBarStyle(barStyle{})
 }
 
 // choice is the field handle retained by the position model.
@@ -71,6 +74,9 @@ func (a *application) openSettings() {
 	a.refreshKlineCache()
 	defer a.publishUI()
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
+	for _, c := range a.allCells() {
+		c.beforeBars = new(c.barStyle())
+	}
 	a.oandaBefore = a.set.Oanda
 	a.proxyBefore, a.proxyTest = a.set.Proxy, proxyTest{gen: a.proxyTest.gen + 1}
 	a.mailBefore, a.mailTest = a.set.Mail, mailTest{gen: a.mailTest.gen + 1}
@@ -104,6 +110,16 @@ func (a *application) openSettingsPage(label string) {
 func (a *application) closeSettings(keep bool) {
 	defer a.publishUI()
 	a.editing, a.dialog = false, false
+	for _, c := range a.allCells() {
+		if c.beforeBars == nil { // opened since, from the menu or the API
+			continue
+		}
+		if !keep {
+			c.putBarStyle(*c.beforeBars)
+			c.repaintData()
+		}
+		c.beforeBars = nil
+	}
 	if keep {
 		if limit, ok := validateKlineCacheInput(a.klineCacheInput); ok {
 			a.set.KlineCacheMB = limit
@@ -172,7 +188,7 @@ func (a *application) closeSettings(keep bool) {
 }
 
 // language is the language OpenBar shows, as the user chose it: "" follows
-// the system's, else "zh-Hans", "zh-Hant", "en", "es" or "ar". The app's is MyGo's, which keeps
+// the system's, else "zh-Hans", "zh-Hant", "en", "es", "vi" or "ar". The app's is MyGo's, which keeps
 // the choice for the next launches; ownLanguage stands in for it in tests.
 type language struct {
 	chosen func() string
@@ -188,7 +204,7 @@ func ownLanguage() language {
 }
 
 // languages are those OpenBar speaks, each named in itself.
-var languages = []option{{"", "跟随系统"}, {"zh-Hans", "简体中文"}, {"zh-Hant", "繁體中文"}, {"en", "English"}, {"es", "Español (beta)"}, {"ar", "العربية (beta)"}}
+var languages = []option{{"", "跟随系统"}, {"zh-Hans", "简体中文"}, {"zh-Hant", "繁體中文"}, {"en", "English"}, {"es", "Español (beta)"}, {"vi", "Tiếng Việt"}, {"ar", "العربية (beta)"}}
 
 // chooseTheme is shared by the theme setting and the top-bar toggle.
 func (a *application) chooseTheme(key string) {
@@ -454,18 +470,25 @@ func (a *application) lookPage(t *ui.Theme, k palette) {
 func (a *application) candlesPage(t *ui.Theme, k palette) {
 	st := &a.set.Chart
 	section(t, "类型")
-	row("图表类型", func() { a.dropdown("图表类型", chartTypes, st.Type, func(v string) { st.Type = v }) })
-	ui.Show(modelValue(a, func() bool { return st.Type == "renko" }), func() {
+	c := a.activeCell()
+	row("图表类型", func() {
+		if market.IsTreasury(c.symbol) {
+			ui.Text(lang.T("折线"))
+			return
+		}
+		a.dropdown("图表类型", chartTypes, c.chartType(), func(v string) { c.barType = v })
+	})
+	ui.Show(modelValue(a, func() bool { return c.chartType() == "renko" }), func() {
 		step := 0.01
 		if len(a.bars) > 0 {
 			step = max(math.Pow(10, -float64(a.chartDecimals(a.bars[len(a.bars)-1].C))), 1e-8)
 		}
 		row("砖块大小", func() {
-			renkoBoxValue := ui.NewSignal(st.RenkoBox)
-			ui.NumberInput(renkoBoxValue, 0, 1e12, step, preciseInput).OnChange(func() { st.RenkoBox = renkoBoxValue.Peek() }).Key("renko-box").Style(s.NoShrink(true)).Label(lang.T("砖块大小"))
+			renkoBoxValue := ui.NewSignal(c.renkoBox)
+			ui.NumberInput(renkoBoxValue, 0, 1e12, step, preciseInput).OnChange(func() { c.renkoBox = renkoBoxValue.Peek(); a.publishUI(); c.repaintData() }).Key("renko-box").Style(s.NoShrink(true)).Label(lang.T("砖块大小"))
 			ui.Text(lang.T("0 为自动 (ATR)")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0))
 		})
-		a.checkRow(&st.RenkoWicks, "显示影线", func() {
+		a.checkRow(&c.renkoWicks, "显示影线", func() {
 			ui.Text(lang.T("最高价和最低价会含影线，指标、策略回测和正在跑的自动交易都跟着变")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0))
 		})
 	})
@@ -552,11 +575,6 @@ func (a *application) chartPage(t *ui.Theme, k palette) {
 	a.checkRow(&st.HorzGrid, "水平网格线", func() {
 		a.well("水平网格线颜色", func() (s.Color, hexColor) { return st.HorzColor.or(k.grid), st.HorzColor }, func(h hexColor) { st.HorzColor = h })
 	})
-	a.checkRow(&st.Breaks, "交易日分隔线", func() {
-		a.well("分隔线颜色", func() (s.Color, hexColor) { return st.BreakColor.or(k.breaks()), st.BreakColor }, func(h hexColor) { st.BreakColor = h })
-		a.dropdown("分隔线线型", crossStyles, st.BreakStyle, func(v string) { st.BreakStyle = v }).Style(s.Width(120))
-		a.dropdown("分隔线粗细", lineWidths, strconv.Itoa(st.BreakWidth), func(v string) { st.BreakWidth, _ = strconv.Atoi(v) }).Style(s.Width(96))
-	})
 	row("十字光标", func() {
 		a.well("十字光标颜色", func() (s.Color, hexColor) { return st.Cross.or(k.cross), st.Cross }, func(h hexColor) { st.Cross = h })
 		a.dropdown("十字光标线型", crossStyles, st.CrossStyle, func(v string) { st.CrossStyle = v }).Style(s.Width(120))
@@ -604,6 +622,20 @@ func (a *application) chartPage(t *ui.Theme, k palette) {
 	a.checkRow(&st.LockEdges, "拖动和缩放不越过首尾 K 线", nil)
 }
 
+// separatorsPage is the lines where each hour, day, week… begins.
+func (a *application) separatorsPage(t *ui.Theme, k palette) {
+	section(t, "周期分隔线")
+	sectionNote(t, "画在各周期 K 线的开始时间，只画比图表周期大的；几个周期同时开始时，只画最大的那个")
+	for _, sep := range slices.Backward(a.set.Chart.separators()) {
+		label := lang.T(sep.label)
+		a.checkRow(sep.on, sep.label, func() {
+			a.well("sep-color-"+sep.key, func() (s.Color, hexColor) { return sep.color.or(k.breaks()), *sep.color }, func(h hexColor) { *sep.color = h }).Label(lang.F("%s分隔线颜色", label))
+			a.dropdown("sep-style-"+sep.key, crossStyles, *sep.style, func(v string) { *sep.style = v }).Style(s.Width(120)).Label(lang.F("%s分隔线线型", label))
+			a.dropdown("sep-width-"+sep.key, lineWidths, strconv.Itoa(*sep.width), func(v string) { *sep.width, _ = strconv.Atoi(v) }).Style(s.Width(96)).Label(lang.F("%s分隔线粗细", label))
+		})
+	}
+}
+
 // scalesPage is the price and time axes: how they scale, what they label,
 // and the time they tell.
 func (a *application) scalesPage(t *ui.Theme, k palette) {
@@ -644,7 +676,7 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 	row("时区", func() { a.dropdown("时区", timeZones, st.Zone, func(v string) { st.Zone = v }) })
 	row("一天的起点", func() {
 		a.dropdown("一天的起点", dayStarts(st), st.BreakZone, func(v string) { st.BreakZone = v }).
-			Tooltip(lang.T("UTC 0 点是币安日线开盘的时刻。") + lang.T("自选和顶栏里币安交易对的涨跌幅从这个时刻的价格算起（搜索结果是 24 小时）；交易日分隔线也画在这个时刻，只在 1 天以下的周期画。美股、期货、A 股、港股跟昨收比，分隔线按各自的交易时段画，不看这里；OANDA 和 biquote 的贵金属、指数 CFD、美油和天然气（以及 OANDA 的铜）按纽约 18:00 的交易时段画，布伦特原油（UKOIL、BCOUSD）和 biquote 的 LME 工业金属（铜、铝、锌、铅、镍）按伦敦 01:00 开盘画，货币对按各自日线的开盘时刻画（OANDA 是伦敦 0:00，biquote 是 UTC 0:00）"))
+			Tooltip(lang.T("UTC 0 点是币安日线开盘的时刻。") + lang.T("自选和顶栏里币安交易对的涨跌幅从这个时刻的价格算起（搜索结果是 24 小时）；美股、期货、A 股、港股跟昨收比，不看这里。分隔线画在各周期 K 线的开始时间，也不看这里，只有 MT5 的品种按这里分日"))
 	})
 	row("日期格式", func() {
 		a.dropdown("日期格式", dateFormats, st.DateFormat, func(v string) { st.DateFormat = v })
@@ -658,7 +690,7 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 	a.checkRow(&st.KeepLeftTime, "切换周期时保留图表左侧时间", nil)
 }
 
-// dayStarts are when a day may begin for the day lines. UTC's midnight
+// dayStarts are when a day may begin for the changes. UTC's midnight
 // reads in the chart's time too, unless the chart tells time in UTC.
 func dayStarts(st *style) []option {
 	utc := lang.T("UTC 0 点")

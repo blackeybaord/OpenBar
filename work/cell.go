@@ -30,6 +30,11 @@ type cell struct {
 	// The chart. gen counts the symbol and interval switches: an answer for
 	// an earlier one arrives with an older gen and is dropped.
 	symbol, interval string
+	syncGroup        string // its key in chartGroups
+	barType          string
+	renkoBox         float64
+	renkoWicks       bool
+	beforeBars       *barStyle // saves during settings preview keep the original chart
 	schedKey         scheduleKey
 	schedCache       market.Schedule
 	bars             []market.Bar
@@ -61,6 +66,7 @@ type cell struct {
 	axis             axis   // how the last frame laid them out
 	scaleMode        string // the scale the prices were set by hand on
 	homeShown        float32
+	axisWide         *ui.Signal[float32]
 	funding          market.Funding // the perpetual on the chart's, once in
 	fundingOf        string         // whose funding is in funding
 
@@ -105,6 +111,10 @@ type cell struct {
 	// which of them is dragged.
 	indSel   int64
 	timeGrab int
+	// The indicator whose points are being picked on the chart, and how many
+	// of them are done: see pointsLeft.
+	pointInd int64
+	pointN   int
 
 	// What waits for the bars: a range of the bottom bar's to fit, by
 	// key, and a time to go to (Unix ms, 0 for none).
@@ -164,7 +174,8 @@ func newCell(cs chartSettings, st style) *cell {
 		offset = *cs.Offset
 	}
 	return &cell{
-		symbol: cs.Symbol, interval: cs.Interval, indicators: cs.Indicators, compares: compares,
+		symbol: cs.Symbol, interval: cs.Interval, syncGroup: cs.SyncGroup, indicators: cs.Indicators, compares: compares,
+		barType: cs.Type, renkoBox: cs.RenkoBox, renkoWicks: cs.RenkoWicks,
 		indCollapsed: cs.IndCollapsed, barsHidden: cs.BarsHidden, compareAutoPct: cs.CompareAutoPct,
 		view: view{spacing: zoom, offset: offset}, awayZoom: zoom,
 		scaleMode: st.Scale, homeShown: float32(st.RightBars),
@@ -199,8 +210,22 @@ func (c *cell) saved() chartSettings {
 		o := c.view.offset
 		offset = &o
 	}
+	bars := c.barStyle()
+	if c.beforeBars != nil {
+		bars = *c.beforeBars
+	}
 	return chartSettings{Symbol: c.symbol, Interval: c.interval, Indicators: c.indicators, Compares: compares,
+		barStyle:     bars,
+		SyncGroup:    c.syncGroup,
 		IndCollapsed: c.indCollapsed, BarsHidden: c.barsHidden, CompareAutoPct: c.compareAutoPct, Spacing: spacing, Offset: offset}
+}
+
+func (c *cell) barStyle() barStyle {
+	return barStyle{c.barType, c.renkoBox, c.renkoWicks}
+}
+
+func (c *cell) putBarStyle(s barStyle) {
+	c.barType, c.renkoBox, c.renkoWicks = s.Type, s.RenkoBox, s.RenkoWicks
 }
 
 // on runs fn with c as the cell, as for building, drawing or handling it.

@@ -626,6 +626,18 @@ func (s Schedule) lastSlotAtOrBefore(t int64) slotPos {
 	return p
 }
 
+// starts tells when the intraday bar holding a time opens.
+func (s Schedule) starts() func(t int64) int64 {
+	var at, next int64
+	return func(t int64) int64 {
+		if t < at || t >= next {
+			p := s.lastSlotAtOrBefore(t)
+			at, next = s.slotTime(p), s.slotTime(s.advance(p, 1))
+		}
+		return at
+	}
+}
+
 func (s Schedule) firstSlotAfter(t int64) slotPos {
 	return s.advance(s.lastSlotAtOrBefore(t), 1)
 }

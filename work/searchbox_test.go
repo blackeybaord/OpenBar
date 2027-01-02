@@ -336,6 +336,30 @@ func TestSearchComposes(t *testing.T) {
 	}
 }
 
+// An Android keyboard ends a composition and marks the word again to go on
+// with it: the word is there for it to find, and is typed once.
+func TestSearchKeyboardResumesComposing(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	click(t, tt, "切换品种")
+	keyboard := tt.TextInputState().Client
+	if keyboard == nil {
+		t.Fatal("the search box shows the keyboard no text")
+	}
+	caret := ui.TextInputRange{Start: 1, End: 1}
+	keyboard.SetMarkedText(nil, "n", caret)
+	keyboard.UnmarkText()
+	keyboard.SetMarkedText(&ui.TextInputRange{Start: 0, End: 1}, "n", caret)
+	keyboard.SetMarkedText(nil, "nv", ui.TextInputRange{Start: 2, End: 2})
+	if got := a.searchQuery(); got != "nv" {
+		t.Fatalf("searching %q while composing nv", got)
+	}
+	keyboard.ReplaceText(nil, "nvda")
+	if a.query != "nvda" || a.qb.compose != "" {
+		t.Fatalf("nvda chosen: query %q, composing %q", a.query, a.qb.compose)
+	}
+}
+
 // The marked caret and the result text follow edits without remounting the field.
 func TestSearchRetainedTextClient(t *testing.T) {
 	a := testApp()

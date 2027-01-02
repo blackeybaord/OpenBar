@@ -338,8 +338,8 @@ func TestFootprintChart(t *testing.T) {
 	before := a.view.spacing
 	click(t, tt.Tester, "图表类型")
 	click(t, tt.Tester, "足迹图")
-	if a.set.Chart.Type != "footprint" || a.view.spacing != before {
-		t.Fatalf("picked: type %q, spacing %v from %v", a.set.Chart.Type, a.view.spacing, before)
+	if a.cell.barType != "footprint" || a.view.spacing != before {
+		t.Fatalf("picked: type %q, spacing %v from %v", a.cell.barType, a.view.spacing, before)
 	}
 	a.view.spacing = 96
 	tt.Frame()
@@ -388,7 +388,7 @@ func scaleFootprint(fp *footprint, f float64) {
 // no numbers; narrower ones are candles, with word to zoom in.
 func TestFootprintNarrow(t *testing.T) {
 	a, tt, _, drain := footprintApp(t)
-	a.set.Chart.Type = "footprint"
+	a.cell.barType = "footprint"
 	a.view.spacing = 30
 	tt.Frame()
 	drain(func() bool { return a.fp != nil && a.fp.complete(a.fp.need.Load(), a.intervalMs()) })
@@ -429,7 +429,7 @@ func TestFootprintNarrow(t *testing.T) {
 func TestFootprintLight(t *testing.T) {
 	a, tt, _, drain := footprintApp(t)
 	tt.SetDark(false)
-	a.set.Chart.Type = "footprint"
+	a.cell.barType = "footprint"
 	a.view.spacing = 150
 	tt.Frame()
 	drain(func() bool { return a.fp != nil && a.fp.complete(a.fp.need.Load(), a.intervalMs()) })
@@ -446,7 +446,7 @@ func TestFootprintBackfillFollowsView(t *testing.T) {
 	posts := make(chan func(), 256)
 	a.post = func(f func()) { posts <- f }
 	a.spawn = func(f func()) { go f() }
-	a.set.Chart.Type = "footprint"
+	a.cell.barType = "footprint"
 	a.view.spacing = 96
 	tt := newTester(a, true)
 	defer func() { a.fp.stop() }()
@@ -492,11 +492,11 @@ func TestFootprintUnsupported(t *testing.T) {
 	}
 	tt.Click(lang.T("足迹图"))
 	tt.Frame()
-	if a.set.Chart.Type != "" {
-		t.Fatalf("picked %q", a.set.Chart.Type)
+	if a.cell.barType != "" {
+		t.Fatalf("picked %q", a.cell.barType)
 	}
 	a.typeMenu = false
-	a.set.Chart.Type = "footprint"
+	a.cell.barType = "footprint"
 	a.save()
 	tt.Frame()
 	if a.fp != nil || !tt.HasText(lang.T("当前品种不支持足迹图")) {

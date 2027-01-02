@@ -112,7 +112,7 @@ func (a *application) strategyInputsSheet(r strategyReport) xlsxSheet {
 // with trade and signal times in loc and exact bar timestamps in UTC.
 func strategyReportSheets(e strategyEntry, res *pine.StrategyResult, bars []market.Bar, loc *time.Location) ([]xlsxSheet, error) {
 	first, barCount := res.FirstBar, len(res.EquityCurve)
-	if first < 0 || first > len(bars) || barCount > len(bars)-first {
+	if first < 0 || barCount > len(bars)-first {
 		return nil, errors.New(lang.T("回测与图表 K 线不一致"))
 	}
 	barTime := func(i int) string { return time.UnixMilli(bars[i].T).UTC().Format(time.RFC3339Nano) }
@@ -140,7 +140,7 @@ func strategyReportSheets(e strategyEntry, res *pine.StrategyResult, bars []mark
 		{lang.T("预热 K 线数量"), first},
 	}}
 	if barCount > 0 {
-		summary.Rows = append(summary.Rows, []any{lang.T("回测数据起始时间（UTC）"), barTime(0)})
+		summary.Rows = append(summary.Rows, []any{lang.T("回测数据起始时间（含预热，UTC）"), barTime(0)})
 	}
 
 	trades := xlsxSheet{Name: lang.T("交易记录"), Rows: [][]any{

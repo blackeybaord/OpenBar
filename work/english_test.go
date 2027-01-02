@@ -217,6 +217,34 @@ func TestChoosingSpanish(t *testing.T) {
 	shot(t, tt, "es-settings")
 }
 
+// Vietnamese, chosen in the settings, shows at once on the chart too, with
+// English and no Chinese for what it lacks.
+func TestChoosingVietnamese(t *testing.T) {
+	t.Cleanup(func() { lang.Set("") })
+	a := testApp()
+	tt := newTester(a, true)
+	click(t, tt, "图表设置")
+	a.lang.choose("vi")
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
+	for _, want := range []string{lang.T("设置"), lang.T("外观"), lang.T("指标"), "Tiếng Việt"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	for _, pg := range settingsPages {
+		click(t, tt, lang.T(pg.label))
+		tt.Frame()
+		for _, s := range tt.Texts() {
+			if han(s) && s != "简体中文" && s != "繁體中文" {
+				t.Errorf("%s: %q", lang.T(pg.label), s)
+			}
+		}
+	}
+	shot(t, tt, "vi-settings")
+}
+
 // Arabic, chosen in the settings, mirrors the window but not the chart, and
 // keeps every number's sign before it (#248).
 func TestArabic(t *testing.T) {

@@ -154,6 +154,12 @@ func formatNumber(v float64, format string, tick float64) string {
 			return "NaN"
 		}
 		d := max(0, int(math.Ceil(-math.Log10(tick)-1e-9)))
+		for d < 10 { // 0.25 takes two, as 0.01 does
+			if v := tick * math.Pow10(d); math.Abs(v-math.Round(v)) < 1e-9*v {
+				break
+			}
+			d++
+		}
 		return strconv.FormatFloat(math.Round(v/tick)*tick, 'f', d, 64)
 	case "percent": // not times 100: 85.68 is 85.68%
 		return patternText(v, "0.00") + "%"

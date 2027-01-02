@@ -78,7 +78,8 @@ func TestBarsTakeTheCandlesColors(t *testing.T) {
 			a := testApp()
 			st := &a.set.Chart
 			c.set(st, c.dark)
-			st.Type, st.Volume, st.LastPrice = "bars", false, "none"
+			a.cell.barType = "bars"
+			st.Volume, st.LastPrice = false, "none"
 			st.Title, st.Values, st.Change = false, false, false
 			a.bars = make([]market.Bar, 60)
 			for i := range a.bars {

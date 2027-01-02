@@ -195,7 +195,8 @@ plot(entryT)
 }
 
 // options given in their place, not named, as input.string("A", "Mode",
-// ["A", "B"], group = G) and input.int(10, "Len", 1, 50, 1, [10, 20]).
+// ["A", "B"], group = G), input.int(10, "Len", 1, 50, 1, [10, 20]) and
+// input.float(3, "Pct", [1, 3]), where they come third.
 func TestPositionalOptions(t *testing.T) {
 	s, _ := run(t, `//@version=6
 indicator("x")
@@ -204,7 +205,9 @@ mode = input.string("Auto", "Entry", ["Pick", "Auto"], group = G,
      tooltip = "how")
 dir = input.string("Long", "Direction", ["Long", "Short"], group = G)
 len = input.int(20, "Length", 1, 50, 1, [10, 20])
-plot(mode == "Auto" and dir == "Long" ? len : 0)
+pct = 1 + input.float(3, "Breakout %", [0.5, 1, 3]) / 100
+n = input.int(2, "N", [1, 2], "how many")
+plot(mode == "Auto" and dir == "Long" ? len * pct * n : 0)
 `, closes(1, 2, 3))
 	if in := s.Inputs[0]; strings.Join(in.Options, "|") != "Pick|Auto" || in.Def != 1 || in.Group != "1 · Entry" || in.Tooltip != "how" {
 		t.Fatalf("mode %+v", in)
@@ -214,6 +217,31 @@ plot(mode == "Auto" and dir == "Long" ? len : 0)
 	}
 	if in := s.Inputs[2]; len(in.NumOptions) != 2 || in.NumOptions[0] != 10 || in.NumOptions[1] != 20 || in.Def != 20 {
 		t.Fatalf("len %+v", in)
+	}
+	if in := s.Inputs[3]; len(in.NumOptions) != 3 || in.NumOptions[0] != 0.5 || in.Def != 3 || !math.IsNaN(in.Min) {
+		t.Fatalf("pct %+v", in)
+	}
+	if in := s.Inputs[4]; len(in.NumOptions) != 2 || in.Def != 2 || in.Tooltip != "how many" {
+		t.Fatalf("n %+v", in)
+	}
+}
+
+// plot's linestyle, which an input may pick, styles the lines and leaves the
+// other plots solid, as TradingView's.
+func TestPlotLineStyle(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("x")
+pick = input.string("DOT", "Style", options = ["SOLID", "DASH", "DOT"])
+plot(close, linestyle = pick == "SOLID" ? plot.linestyle_solid : pick == "DOT" ? plot.linestyle_dotted : plot.linestyle_dashed)
+plot(close, style = plot.style_stepline_diamond, linestyle = plot.linestyle_dashed)
+plot(close, style = plot.style_areabr, linestyle = plot.linestyle_dashed)
+plot(close)
+`, closes(1, 2, 3))
+	if want := []int{LineDotted, LineDashed, LineSolid, LineSolid}; !slices.Equal(m.PlotLine, want) {
+		t.Fatalf("line styles %v, want %v", m.PlotLine, want)
+	}
+	if _, err := Compile("//@version=6\nindicator(\"x\")\nplot(close, linestyle = close > open ? plot.linestyle_solid : plot.linestyle_dashed)\n"); err == nil {
+		t.Fatal("a line style that changes from bar to bar compiled")
 	}
 }
 

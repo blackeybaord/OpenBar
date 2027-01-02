@@ -234,7 +234,7 @@ func TestDrawingDetailsVWAPReplayAndDisplayMetrics(t *testing.T) {
 			t.Fatalf("position PnL leaked replay future: %+v", p)
 		}
 		for _, typ := range []string{"heikin", "renko"} {
-			a.set.Chart.Type, a.set.Chart.RenkoBox = typ, 5
+			a.cell.barType, a.cell.renkoBox = typ, 5
 			displayed, _ := a.displayBars()
 			_, want := computeAnchoredVWAP(displayed, d.Pts[0].T)
 			got := a.apiDrawingMetrics(&d)
@@ -254,7 +254,7 @@ func TestDrawingDetailsVWAPReplayAndDisplayMetrics(t *testing.T) {
 				}
 			}
 		}
-		a.set.Chart.Type = "candles"
+		a.cell.barType = "candles"
 		d.Pts[0].T = 180000
 		if a.apiDrawingMetrics(&d) != nil {
 			t.Fatal("VWAP anchored after the replay returned metrics")
@@ -286,7 +286,7 @@ func TestDrawingDetailsVolumeProfileMetrics(t *testing.T) {
 		if !reflect.DeepEqual(p, a.apiDrawingMetrics(&d).VolumeProfile) {
 			t.Fatal("reversed anchors changed volume profile")
 		}
-		a.set.Chart.Type = "heikin"
+		a.cell.barType = "heikin"
 		display, _ := a.displayBars()
 		want := computeVPVR(display, frvpRows, frvpValueArea)
 		got := a.apiDrawingMetrics(&d).VolumeProfile

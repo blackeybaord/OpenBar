@@ -19,7 +19,7 @@ import (
 
 func TestHiddenTabRebuildsDerivedSeries(t *testing.T) {
 	a := testApp()
-	a.set.Chart.Type = "heikin"
+	a.cell.barType = "heikin"
 	k, _ := kindOf("kc")
 	a.addIndicator(k)
 	tt := newTester(a, true)

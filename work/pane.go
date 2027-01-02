@@ -255,18 +255,22 @@ func pick(cs []hexColor, j int, def string) mygostyle.Color {
 	return d
 }
 
-// lineStyle is how plot j's line is drawn: solid, dashed or dotted.
-func (ind *indicator) lineStyle(j int) int {
-	if j < len(ind.Styles) {
+// lineStyle is how plot j's line is drawn: solid, dashed or dotted, as set,
+// else as the script has it.
+func (ind *indicator) lineStyle(s *series, j int) int {
+	if j < len(ind.Styles) && ind.Styles[j] != lineAsScript {
 		return ind.Styles[j]
+	}
+	if s != nil && s.vm != nil && j < len(s.vm.PlotLine) {
+		return strokeStyle(s.vm.PlotLine[j])
 	}
 	return lineSolid
 }
 
 // setLineStyle sets plot j of n's line style.
 func (ind *indicator) setLineStyle(n, j, style int) {
-	if len(ind.Styles) < n {
-		ind.Styles = append(ind.Styles, make([]int, n-len(ind.Styles))...)
+	for len(ind.Styles) < n {
+		ind.Styles = append(ind.Styles, lineAsScript)
 	}
 	ind.Styles[j] = style
 }
@@ -469,7 +473,7 @@ func (a *application) drawOverlays(cv canvas, behind bool) {
 		}
 		for j := range k.plots {
 			if !ind.plotHidden(k, j) {
-				strokeSeries(p, x, y, s.out[j], from, to, off, ind.width(j), ind.color(k, j), ind.lineStyle(j))
+				strokeSeries(p, x, y, s.out[j], from, to, off, ind.width(j), ind.color(k, j), ind.lineStyle(s, j))
 			}
 		}
 	})
@@ -654,10 +658,10 @@ func spreadTags(tags []axisTag, top, bottom float32) []axisTag {
 	return tags
 }
 
-func drawTags(p *ui.Painter, x float32, tags []axisTag, size float32) {
+func drawTags(p *ui.Painter, x, w float32, tags []axisTag, size float32) {
 	for _, t := range tags {
-		p.Fill(ui.Rect{X: x, Y: t.y - 10, W: axisW, H: 20}, t.c, 2)
-		label(p, x+8, t.y, span(t.text, size, onColor(t.c), 0), alignStart)
+		p.Fill(ui.Rect{X: x, Y: t.y - 10, W: w, H: 20}, t.c, 2)
+		label(p, x+axisPad(w), t.y, span(t.text, size, onColor(t.c), 0), alignStart)
 	}
 }
 
@@ -766,14 +770,14 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		if kind.decimals == -2 {
 			text = formatVolume(v)
 		}
-		label(p, r.X+r.W+8, yy, span(text, size, textCol, 0), alignStart)
+		label(p, r.X+r.W+axisPad(a.axisWidth()), yy, span(text, size, textCol, 0), alignStart)
 	}
 	if s == nil {
 		return paneScale{pv, kind, sc, ax, ind.precision(kind), mapper{pane: noPane}}
 	}
 	m, _ := a.mapperIn(ind.ID)
 	labels := func() {
-		drawTags(p, r.X+r.W, tags, size+0.5)
+		drawTags(p, r.X+r.W, a.axisWidth(), tags, size+0.5)
 		a.drawDrawingLabels(p, r, m, k, func(v float64) string { return a.valueTextPrec(kind, v, ind.precision(kind)) }, size, bottom)
 	}
 	if kind.script != nil {
@@ -842,7 +846,7 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		}
 		for j, pl := range kind.plots {
 			if pl.style == plotLine && !ind.plotHidden(kind, j) {
-				strokeSeries(p, x, y, s.out[j], from, to, 0, ind.width(j), ind.color(kind, j), ind.lineStyle(j))
+				strokeSeries(p, x, y, s.out[j], from, to, 0, ind.width(j), ind.color(kind, j), ind.lineStyle(s, j))
 			}
 		}
 		for j, pl := range kind.plots { // over the lines they mark

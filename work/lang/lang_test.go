@@ -98,6 +98,10 @@ func TestEnglishForEveryText(t *testing.T) {
 // those it lacks.
 func TestSpanish(t *testing.T) { testWords(t, "Spanish", es) }
 
+// Vietnamese has words of OpenBar's only, taking the same arguments. -v lists
+// those it lacks.
+func TestVietnamese(t *testing.T) { testWords(t, "Vietnamese", vi) }
+
 // Arabic too; and its words start with one of Arabic, which has the line read
 // from the right: not with API or VWAP.
 func TestArabic(t *testing.T) {
@@ -121,6 +125,18 @@ func testWords(t *testing.T, name string, words map[string]string) {
 		if _, ok := words[s]; !ok && !t.Failed() {
 			t.Logf("missing: %q: %q", s, en[s])
 		}
+	}
+}
+
+func TestPineArgumentOrder(t *testing.T) {
+	defer Set("")
+	Set("es")
+	if got := F("%s 取不到 %s 的 %s K 线：%s", "request.security", "BTC", "1h", "error"); !strings.Contains(got, "velas de 1h de BTC: error") {
+		t.Error(got)
+	}
+	Set("ar")
+	if got := F("%s 的参数 %s 要是数值", "ta.sma", "length"); !strings.Contains(got, "المعامل \u200elength في \u200eta.sma") {
+		t.Error(got)
 	}
 }
 
@@ -161,7 +177,7 @@ func TestSet(t *testing.T) {
 	for _, c := range []struct {
 		tag  string
 		want string
-	}{{"zh-Hans", "zh"}, {"zh-CN", "zh"}, {"zh-Hans-HK", "zh"}, {"zh-Hant", "zh-Hant"}, {"zh-Hant-TW", "zh-Hant"}, {"zh-TW", "zh-Hant"}, {"zh-HK", "zh-Hant"}, {"en", "en"}, {"", "zh"}, {"es", "es"}, {"es-MX", "es"}, {"ar", "ar"}, {"ar-SA", "ar"}, {"de", "en"}} {
+	}{{"zh-Hans", "zh"}, {"zh-CN", "zh"}, {"zh-Hans-HK", "zh"}, {"zh-Hant", "zh-Hant"}, {"zh-Hant-TW", "zh-Hant"}, {"zh-TW", "zh-Hant"}, {"zh-HK", "zh-Hant"}, {"en", "en"}, {"", "zh"}, {"es", "es"}, {"es-MX", "es"}, {"vi", "vi"}, {"vi-VN", "vi"}, {"ar", "ar"}, {"ar-SA", "ar"}, {"de", "en"}} {
 		Set(c.tag)
 		if Shown() != c.want {
 			t.Errorf("Set(%q) shows %s, want %s", c.tag, Shown(), c.want)

@@ -51,6 +51,12 @@ func parseImportedList(text string) []importedSection {
 // TradingView writes it: BTCUSDT, BINANCE:BTCUSDT.P, AAPL, NASDAQ:AAPL,
 // 600519, SSE:600519, 00700.
 func (a *application) marketOf(code string) (string, bool) {
+	if in, ok := market.CanadaShare(code); ok {
+		return in.ID, true
+	}
+	if market.IsCanada(code) { // never replace an invalid Canadian ID with another exchange
+		return "", false
+	}
 	ex, bare, hasEx := strings.Cut(code, ":")
 	if !hasEx {
 		ex, bare = "", code

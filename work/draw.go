@@ -83,7 +83,7 @@ func (k palette) apply(t *ui.Theme) {
 	t.Selection = k.accent.Alpha(0.3)
 }
 
-// breaks is the day lines' color unless the settings say otherwise.
+// breaks is the separators' color unless the settings say otherwise.
 func (k palette) breaks() mygostyle.Color { return k.accent.Alpha(0.55) }
 
 // move is the color of text telling a move up or down.
@@ -445,7 +445,7 @@ func pctText(v float64, d int) string {
 // defined by their own body).
 func (a *application) barRising(bars []market.Bar, i int) bool {
 	b := bars[i]
-	if a.set.Chart.PrevClose && a.set.Chart.Type != "heikin" && a.set.Chart.Type != "renko" && i > 0 {
+	if a.set.Chart.PrevClose && a.chartType() != "heikin" && a.chartType() != "renko" && i > 0 {
 		return b.C >= bars[i-1].C
 	}
 	return b.C >= b.O
@@ -559,7 +559,7 @@ type barCountdown struct {
 }
 
 func (c barCountdown) paint(p *ui.Painter, axis ui.Rect, left int64) {
-	paint := func() { label(p, axis.X+8, axis.Y+c.y, span(countdown(left), c.size, c.ink, 0), alignStart) }
+	paint := func() { label(p, axis.X+axisPad(axis.W), axis.Y+c.y, span(countdown(left), c.size, c.ink, 0), alignStart) }
 	if !c.covered {
 		paint()
 		return
@@ -701,7 +701,7 @@ func (a *application) installChartLayer(c *cell, state *chartRenderState) {
 				}
 			})
 			if left := timer.deadline - p.Now().UnixMilli(); timer.deadline != 0 && left > 0 {
-				timer.paint(p, ui.Rect{X: r.X + r.W - axisW, Y: r.Y, W: axisW, H: r.H}, left)
+				timer.paint(p, ui.Rect{X: r.X + r.W - c.axisWidth(), Y: r.Y, W: c.axisWidth(), H: r.H}, left)
 				p.RepaintAfter(time.Duration(left%1000+1) * time.Millisecond)
 			}
 		})
@@ -775,7 +775,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	st := &a.set.Chart
 	bottom := r.Y + r.H - timeH // the top of the time axis
 	mainH, panes := a.layout(r.H - timeH)
-	plot := ui.Rect{X: r.X, Y: r.Y, W: r.W - axisW, H: mainH}
+	plot := ui.Rect{X: r.X, Y: r.Y, W: r.W - a.axisWidth(), H: mainH}
 	a.plotW, a.plotH, a.boxH = plot.W, plot.H, r.H
 	s := p.Scale()
 	a.dpi = s
@@ -840,7 +840,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	last := bars[n-1]
 	d := a.chartDecimals(last.C)
 	ivMs := a.intervalMs()
-	axisX := plot.X + plot.W + 8
+	axisX := plot.X + plot.W + axisPad(a.axisWidth())
 	size, textCol := float32(st.TextSize), st.TextColor.or(k.muted)
 	priceText := func(price float64) string {
 		if pct {
@@ -850,10 +850,14 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	}
 
 	axisSize := size
-	if d > 8 && !pct {
-		w, _ := paintTextSize(p, 0, span(priceText(last.C), size+0.5, textCol, 600))
-		if w > axisW-12 {
-			axisSize = (size+0.5)*(axisW-12)/w - 0.5
+	if (d > 8 || a.phone) && !pct {
+		widest := last.C
+		if a.phone { // scaled by hand, the axis may reach longer prices than the bars have
+			widest = max(widest, priceAt(plot.Y))
+		}
+		w, _ := paintTextSize(p, 0, span(priceText(widest), size+0.5, textCol, 600))
+		if room := a.axisWidth() - axisPad(a.axisWidth()) - 4; w > room {
+			axisSize = (size+0.5)*room/w - 0.5
 		}
 	}
 
@@ -872,16 +876,26 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		}
 		label(p, xx, bottom+timeH/2, span(t.text, size, textCol, weight), alignCenter)
 	}
-	// Where each day begins: under a day's bars only, where a day has room to read.
-	if st.Breaks && ivMs > 0 && ivMs < 86_400_000 && v.spacing*float32(86_400_000/ivMs) >= 24 {
-		col, w, at := st.BreakColor.or(k.breaks()), float32(st.BreakWidth)*px, mid
-		if st.BreakWidth%2 == 0 {
+	// Where each period longer than the bars begins, where it has room to read:
+	// one line where several begin at once, the longest's.
+	var drawn []dayBreak
+	for _, sep := range st.separators() {
+		iv, _ := market.ParseInterval(sep.key)
+		if !*sep.on || ivMs <= 0 || ivMs >= iv.Ms() || v.spacing*float32(iv.Ms()/ivMs) < 24 {
+			continue
+		}
+		col, w, at := sep.color.or(k.breaks()), float32(*sep.width)*px, mid
+		if *sep.width%2 == 0 {
 			at = snap // an even width is sharp on a pixel's edge
 		}
-		for _, b := range dayBreaks(bars, from, to, ivMs, a.dayOf()) {
+		for _, b := range dayBreaks(bars, from, to, ivMs, a.periodStart(sep.key)) {
+			if slices.Contains(drawn, b) {
+				continue
+			}
+			drawn = append(drawn, b)
 			xx := at(plot.X + v.x(b.i, plot.W, n) + (b.frac-0.5)*v.spacing)
 			if xx >= plot.X && xx <= plot.X+plot.W {
-				dash(p, xx, plot.Y, xx, bottom, w, col, st.BreakStyle)
+				dash(p, xx, plot.Y, xx, bottom, w, col, *sep.style)
 			}
 		}
 	}
@@ -903,17 +917,17 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		iv, _ := intervalOf(a.interval)
 		closeAt := barClose(last.T, iv)
 		// No countdown in a replay or Renko: bricks do not close on a fixed clock.
-		running := showValue && st.Countdown && st.Type != "renko" && now >= last.T && now < closeAt && a.countsDown(ivMs) && !a.replay.active
+		running := showValue && st.Countdown && a.chartType() != "renko" && now >= last.T && now < closeAt && a.countsDown(ivMs) && !a.replay.active
 		lh := float32(20)
 		if running {
 			lh = 34
 		}
 		basePrice := 0.0
-		if st.Type == "baseline" {
+		if a.chartType() == "baseline" {
 			basePrice = baselineLevel(bars, from, to)
 		}
 		lastCol := a.barInkColor(bars, n-1, k)
-		switch st.Type {
+		switch a.chartType() {
 		case "line", "area":
 			lastCol = st.Line.or(k.accent)
 		case "baseline":
@@ -1097,20 +1111,20 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			a.drawRealTrading(p, plot, y, k)
 		})
 
-		drawTags(p, plot.X+plot.W, tags, size+0.5) // under the last price's label
+		drawTags(p, plot.X+plot.W, a.axisWidth(), tags, size+0.5) // under the last price's label
 		for _, e := range extremes {
 			yy := mid(y(e))
-			p.Fill(ui.Rect{X: plot.X + plot.W, Y: yy - 10, W: axisW, H: 20}, k.label, 2)
+			p.Fill(ui.Rect{X: plot.X + plot.W, Y: yy - 10, W: a.axisWidth(), H: 20}, k.label, 2)
 			label(p, axisX, yy, span(priceText(e), axisSize+0.5, k.onLabel, 0), alignStart)
 		}
 		for _, v := range alerts {
-			alertTag(p, plot.X+plot.W, mid(y(v)), span(priceText(v), axisSize+0.5, alertInk, 0), k)
+			alertTag(p, plot.X+plot.W, a.axisWidth(), mid(y(v)), span(priceText(v), axisSize+0.5, alertInk, 0), k)
 		}
 		if !a.barsHidden {
 			a.drawExtended(p, plot, axisX, y, mid, px, size, priceText)
 		}
 		if showValue {
-			p.Fill(ui.Rect{X: plot.X + plot.W, Y: ly - 10, W: axisW, H: lh}, lastCol, 2)
+			p.Fill(ui.Rect{X: plot.X + plot.W, Y: ly - 10, W: a.axisWidth(), H: lh}, lastCol, 2)
 			label(p, axisX, ly, span(priceText(last.C), axisSize+0.5, onColor(lastCol), 600), alignStart)
 		}
 		a.drawDrawingLabels(p, plot, dm, k, priceText, size, bottom)
@@ -1145,7 +1159,7 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	}
 	a.drawTimeAnchors(p, r, m, k)
 	bottom := r.Y + r.H - timeH
-	axisX := plot.X + plot.W + 8
+	axisX := plot.X + plot.W + axisPad(a.axisWidth())
 	size, px := float32(st.TextSize), 1/p.Scale()
 	ivMs := m.iv
 	panes, scales := o.panes, o.scales
@@ -1176,7 +1190,7 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			dash(p, plot.X, cy, plot.X+plot.W, cy, px, cross, st.CrossStyle)
 			cly := min(max(cy, top+10), top+h-10) // the label stays on the axis
 			coverTimer(cly)
-			p.Fill(ui.Rect{X: plot.X + plot.W, Y: cly - 10, W: axisW, H: 20}, k.label, 2)
+			p.Fill(ui.Rect{X: plot.X + plot.W, Y: cly - 10, W: a.axisWidth(), H: 20}, k.label, 2)
 			label(p, axisX, cly, span(text, size+0.5, k.onLabel, 0), alignStart)
 		}
 		if cy < plot.Y+plot.H {
@@ -1211,7 +1225,7 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			if cy := mid(y(pr)); cy >= plot.Y && cy <= plot.Y+plot.H {
 				dash(p, plot.X, cy, plot.X+plot.W, cy, px, cross, st.CrossStyle)
 				coverTimer(cy)
-				p.Fill(ui.Rect{X: plot.X + plot.W, Y: cy - 10, W: axisW, H: 20}, k.label, 2)
+				p.Fill(ui.Rect{X: plot.X + plot.W, Y: cy - 10, W: a.axisWidth(), H: 20}, k.label, 2)
 				label(p, axisX, cy, span(priceText(pr), size+0.5, k.onLabel, 0), alignStart)
 			}
 		}
@@ -1301,6 +1315,7 @@ func covered(y float32, taken [][2]float32) bool {
 func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []market.Bar, v view, from, to int, y func(float64) float32, basePrice float64, bw, px float32, mid, snap func(float32) float32) {
 	st := &a.set.Chart
 	n := len(bars)
+	typ := a.chartType()
 	barCol := a.scriptBarColors()
 	// bw is odd, centered on a pixel's middle; an even wick takes a body one
 	// pixel narrower, so the wick still runs down its middle.
@@ -1321,11 +1336,11 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 				}
 			}
 			up := b.C >= b.O
-			if a.set.Chart.PrevClose && st.Type != "heikin" && st.Type != "renko" && i > 0 {
+			if a.set.Chart.PrevClose && typ != "heikin" && typ != "renko" && i > 0 {
 				up = b.C >= bars[i-1].C
 			}
 			filled, edged := st.Body, st.Borders
-			if st.Type == "hollow" { // colored by the last close, hollow when it closed higher than it opened
+			if typ == "hollow" { // colored by the last close, hollow when it closed higher than it opened
 				up = i == 0 || b.C >= bars[i-1].C
 				filled, edged = b.C < b.O, true
 			}
@@ -1354,13 +1369,13 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 			i = j + 1
 		}
 	}
-	switch st.Type {
+	switch typ {
 	case "line", "area":
 		col := st.Line.or(k.accent)
 		// One bar past each edge, so the line runs off the plot.
 		i0, i1 := max(from-1, 0), min(to+1, n-1)
 		x := func(i int) float32 { return plot.X + v.x(i, plot.W, n) }
-		if st.Type == "area" && i0 <= i1 {
+		if typ == "area" && i0 <= i1 {
 			points := make([][2]float32, i1-i0+1)
 			for i := i0; i <= i1; i++ {
 				points[i-i0] = [2]float32{x(i), y(bars[i].C)}
@@ -1387,7 +1402,7 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 			left, right := snap(xc-v.spacing/2), snap(xc+v.spacing/2)
 			t, bt := snap(y(max(b.O, b.C))), snap(y(min(b.O, b.C)))
 			box := ui.Rect{X: left, Y: t, W: max(right-left, px), H: max(bt-t, stroke)}
-			if st.RenkoWicks {
+			if a.renkoWicks {
 				cx := strokeCenter(mid(xc), stroke, px)
 				p.Line(cx, snap(y(b.H)), cx, box.Y, stroke, wick)
 				p.Line(cx, box.Y+box.H, cx, snap(y(b.L)), stroke, wick)
@@ -1468,14 +1483,24 @@ func (a *application) legendSpans(k palette, i int) (title, spans []ui.Span) {
 					a.priceText(a.symbol, f.Mark), f.Rate*100, left/3600, left/60%60, left%60) + fundingText(f), Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.TextColor(k.muted))})
 			}
 		}
-		if st.Type == "renko" && brickSize > 0 {
+		if a.chartType() == "renko" && brickSize > 0 {
 			title = append(title, ui.Span{Text: "  ·  " + lang.T("砖形图") + " " + formatPrice(brickSize, d), Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.TextColor(k.muted))})
 		}
-		if st.Type == "footprint" {
+		if a.chartType() == "footprint" {
 			if hint := a.fpHint(); hint != "" {
 				title = append(title, ui.Span{Text: "  ·  " + hint, Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.TextColor(k.muted))})
 			}
 		}
+	}
+	if market.IsTreasury(a.symbol) {
+		if st.Values {
+			spans = append(spans, span(formatPrice(b.C, d)+"%    ", 12, k.text, 0))
+		}
+		if st.Change && i > 0 {
+			move := b.C - bars[i-1].C
+			spans = append(spans, span(a.signedPrice(a.symbol, move), 12, k.move(move), 0))
+		}
+		return title, spans
 	}
 	if st.Values {
 		col := a.barInkColor(bars, i, k)

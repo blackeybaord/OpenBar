@@ -13,10 +13,11 @@ import (
 // bfn is a built-in function: its parameters by name, in order, and how a
 // call of it compiles.
 type bfn struct {
-	params  []string
-	pure    bool // the same arguments give the same value: constant for constants
-	global  bool // only at the top level of the script
-	compile func(c *compiler, a []cx, x *callX) (cx, error)
+	params    []string
+	pure      bool // the same arguments give the same value: constant for constants
+	global    bool // only at the top level of the script
+	compile   func(c *compiler, a []cx, x *callX) (cx, error)
+	byOptions *bfn // input.float(1, "Step", [0.5, 1, 2]): options third, in their place
 }
 
 var nan = math.NaN()
@@ -1182,12 +1183,12 @@ func init() {
 		}}
 	}
 	for name, kind := range map[string]string{"input.int": "int", "input.float": "float", "input.bool": "bool",
-		"input.source": "source", "input.string": "string", "input.enum": "enum", "input.color": "color", "input": "", "input.price": "float",
+		"input.source": "source", "input.string": "string", "input.enum": "enum", "input.color": "color", "input": "", "input.price": "price",
 		"input.timeframe": "timeframe", "input.session": "fixed", "input.symbol": "fixed", "input.text_area": "fixed", "input.time": "time"} {
 		builtinFuncs[name] = inputFn(kind)
 	}
 	builtinFuncs["indicator"] = &bfn{params: []string{"title", "shorttitle", "overlay", "format", "precision", "max_labels_count", "max_lines_count", "max_boxes_count", "max_polylines_count"}, global: true, compile: compileIndicator}
-	builtinFuncs["plot"] = &bfn{params: []string{"series", "title", "color", "linewidth", "style", "trackprice", "histbase", "offset", "join", "editable", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: compilePlot}
+	builtinFuncs["plot"] = &bfn{params: []string{"series", "title", "color", "linewidth", "style", "trackprice", "histbase", "offset", "join", "editable", "show_last", "display", "format", "precision", "force_overlay", "linestyle"}, global: true, compile: compilePlot}
 	builtinFuncs["plotcandle"] = &bfn{params: []string{"open", "high", "low", "close", "title", "color", "wickcolor", "editable", "show_last", "bordercolor", "display", "format", "precision", "force_overlay"}, global: true, compile: compileCandle}
 	builtinFuncs["plotbar"] = &bfn{params: []string{"open", "high", "low", "close", "title", "color", "editable", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: compileBar}
 	builtinFuncs["hline"] = &bfn{params: []string{"price", "title", "color", "linestyle", "linewidth", "editable", "display"}, global: true, compile: compileHline}

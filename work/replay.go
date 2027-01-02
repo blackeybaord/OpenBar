@@ -58,6 +58,7 @@ type replayState struct {
 	// modeMenu is that the menu of the ways to pick the start is open.
 	modeMenu bool
 	sim      paperAccount // paper trading in the replay, at the prices it shows
+	risk     []replayRisk // sim's before the bars that changed it, to step back to
 	// step is the bar size it steps by, "" for the chart's; sub are those
 	// bars from the cut's on, once they came, subCut the newest shown.
 	// stepping while they are asked for; stepGen tells the answer for the
@@ -306,6 +307,7 @@ func (a *application) startPicking() {
 		return
 	}
 	a.clearRuler()
+	a.pointInd = 0
 	a.tool, a.creating, a.textMenu, a.brushMenu, a.fibMenu, a.shapeMenu = "", nil, false, false, false, false
 	was := r.picking
 	r.picking, r.playing, r.menu, r.pickAt = true, false, false, 0
@@ -404,7 +406,7 @@ func (a *application) cutAt(i int) {
 	r.active, r.picking, r.playing, r.pickAt = true, false, false, 0
 	r.loopFrom, r.loopTo = 0, 0
 	a.bars = slices.Clone(r.full[:r.cut+1])
-	r.sim.mark("", a.bars[len(a.bars)-1].C)
+	r.placeAccount()
 	a.view.offset, a.scale = a.home(), prices{}
 	for _, pv := range a.paneViews {
 		pv.scale = prices{}
@@ -416,7 +418,7 @@ func (a *application) cutAt(i int) {
 }
 
 // carriedReplay is the replay kept on switching to bars of iv: its paper
-// account, its step while still smaller than iv, and where it had got to.
+// account with its past risk, its step while still smaller than iv, and where it had got to.
 func (a *application) carriedReplay(iv string) replayState {
 	r := &a.replay
 	p := a.replayPoint()
@@ -425,7 +427,7 @@ func (a *application) carriedReplay(iv string) replayState {
 	if to, _ := intervalOf(iv); !ok || !formsBars(s.ms, to.ms) {
 		step = ""
 	}
-	return replayState{active: true, sim: r.sim, step: step, stepGen: r.stepGen + 1, pending: p, loopFrom: r.loopFrom, loopTo: r.loopTo}
+	return replayState{active: true, sim: r.sim, risk: r.risk, step: step, stepGen: r.stepGen + 1, pending: p, loopFrom: r.loopFrom, loopTo: r.loopTo}
 }
 
 // formsBars is whether bars step ms long make whole ones of ms: 5 minutes are
@@ -660,7 +662,7 @@ func (a *application) restoreReplay() {
 		}
 		a.showSub()
 	}
-	r.sim.mark("", a.bars[len(a.bars)-1].C)
+	r.placeAccount()
 	a.view.offset, a.scale = a.home(), prices{}
 	for _, pv := range a.paneViews {
 		pv.scale = prices{}
@@ -972,25 +974,19 @@ func (a *application) replayAt() int64 {
 // make up the completed bar.
 func (a *application) replayEndAt() int64 {
 	r := &a.replay
-	switch {
-	case !r.active || r.cut >= len(r.full):
+	if !r.active || r.cut >= len(r.full) {
 		return 0
-	case r.subbed():
-		if r.subCut+1 < len(r.sub) {
-			return r.sub[r.subCut+1].T
-		}
-		if r.subCut > 0 {
-			return r.sub[r.subCut].T + (r.sub[r.subCut].T - r.sub[r.subCut-1].T)
-		}
-		return r.sub[r.subCut].T + 1
 	}
-	if r.cut+1 < len(r.full) {
-		return r.full[r.cut+1].T
+	return barEnd(r.newest())
+}
+
+// newest is the newest bar the replay shows, a smaller one when it steps by
+// those, among the bars it steps by.
+func (r *replayState) newest() ([]market.Bar, int) {
+	if r.subbed() {
+		return r.sub, r.subCut
 	}
-	if r.cut > 0 {
-		return r.full[r.cut].T + (r.full[r.cut].T - r.full[r.cut-1].T)
-	}
-	return r.full[r.cut].T + 1
+	return r.full, r.cut
 }
 
 // firstCut is the furthest back the replay may step: to the bar holding the
@@ -1030,10 +1026,14 @@ func (a *application) replayStep(by int) bool {
 			}
 			return false
 		}
-		for _, b := range r.sub[min(r.subCut+1, i+1) : i+1] {
-			r.sim.onBar("", b)
+		for j := r.subCut + 1; j <= i; j++ {
+			r.advanceAccount(r.sub, j)
 		}
+		back := i < r.subCut
 		r.subCut = i
+		if back {
+			r.placeAccount()
+		}
 		a.showSub()
 		return true
 	}
@@ -1042,14 +1042,18 @@ func (a *application) replayStep(by int) bool {
 		return false
 	}
 	if cut > r.cut {
-		for _, b := range r.full[r.cut+1 : cut+1] {
-			r.sim.onBar("", b)
+		for i := r.cut + 1; i <= cut; i++ {
+			r.advanceAccount(r.full, i)
 		}
 		a.bars = append(a.bars, r.full[r.cut+1:cut+1]...)
 	} else {
 		a.bars = a.bars[:cut+1]
 	}
+	back := cut < r.cut
 	r.cut = cut
+	if back {
+		r.placeAccount()
+	}
 	return true
 }
 

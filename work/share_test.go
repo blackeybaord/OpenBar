@@ -20,7 +20,7 @@ func shareSource(t *testing.T) *application {
 	t.Helper()
 	a := setupApp(t) // a script of the user's on the chart, and the 快期 login
 	a.openSynced("BTCUSDT", "4h")
-	a.set.Chart.Type = "heikin"
+	a.cell.barType, a.renkoBox, a.renkoWicks = "renko", 9, true
 	a.addIndicator(&indKinds[0])
 	a.set.Drawings = map[string][]drawing{"BTCUSDT": {{ID: 7, Kind: "trend", Pts: []point{{T: 1, P: 1}, {T: 2, P: 2}}}, {ID: 8, Kind: "rect", Pts: []point{{T: 1, P: 3}, {T: 2, P: 4}}}}}
 	a.set.Notes = map[string][]chartNote{"BTCUSDT": {{ID: 9, Text: "突破后回踩", CreatedAt: 5}}}
@@ -84,8 +84,8 @@ func TestShareLinkOpensTheChartElsewhere(t *testing.T) {
 	if b.sharing.Failed {
 		t.Fatalf("opening failed: %s", b.sharing.Message)
 	}
-	if b.symbol != "BTCUSDT" || b.interval != "4h" || b.set.Chart.Type != "heikin" {
-		t.Fatalf("opened %s %s %q", b.symbol, b.interval, b.set.Chart.Type)
+	if b.symbol != "BTCUSDT" || b.interval != "4h" || b.cell.barType != "renko" || b.renkoBox != 9 || !b.renkoWicks {
+		t.Fatalf("opened %s %s %q", b.symbol, b.interval, b.cell.barType)
 	}
 	if len(b.indicators) != len(a.indicators) || findInd(b, "pine:Mine") == nil || findInd(b, indKinds[0].key) == nil {
 		t.Fatalf("indicators %+v, want those of %+v", b.indicators, a.indicators)

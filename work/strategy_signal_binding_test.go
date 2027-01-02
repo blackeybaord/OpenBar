@@ -47,7 +47,7 @@ func TestAutoRunSyntheticSignalsDoNotChangeWhenChartLosesFocus(t *testing.T) {
 	for _, chartType := range []string{"heikin", "renko"} {
 		t.Run(chartType, func(t *testing.T) {
 			a, _ := multiAuto(t)
-			a.set.Chart.Type = chartType
+			a.cell.barType = chartType
 			a.armAutoTrade()
 			run := a.autoState()
 			want := a.runResultSignals(run)

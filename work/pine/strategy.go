@@ -104,6 +104,7 @@ type pendingOrder struct {
 	qtyPct    float64
 	limit     float64
 	stop      float64
+	triggered bool // stop-limit activation survives until fill or cancellation
 	comment   string
 	placedBar int
 }
@@ -512,7 +513,7 @@ func (st *strategyState) pruneExitsForFlat(keepEntryID string, placedBar int) {
 	st.exits = kept
 }
 
-func (st *strategyState) queueEntry(id string, side int, qty, limit, stop float64, comment string, barIdx int) {
+func (st *strategyState) queueEntry(id string, side int, qty, limit, stop float64, comment string, barIdx int, close float64) {
 	if side != 1 && side != -1 {
 		return
 	}
@@ -526,8 +527,19 @@ func (st *strategyState) queueEntry(id string, side int, qty, limit, stop float6
 		comment:   comment,
 		placedBar: barIdx,
 	}
+	// A stop already reached at placement activates its limit for the next
+	// eligible tick, without filling against earlier prices on this bar.
+	if validPrice(stop) && validPrice(limit) && validPrice(close) {
+		ord.triggered = side > 0 && close >= stop || side < 0 && close <= stop
+	}
 	for i := range st.pending {
-		if st.pending[i].kind == ordEntry && st.pending[i].id == id {
+		prev := st.pending[i]
+		if prev.kind == ordEntry && prev.id == id {
+			// Reissuing or modifying a live limit with the same trigger and
+			// direction does not re-arm its already reached stop.
+			if prev.triggered && prev.side == side && prev.stop == stop && validPrice(limit) {
+				ord.triggered = true
+			}
 			st.pending[i] = ord
 			return
 		}
@@ -704,7 +716,7 @@ func restOf(bar market.Bar, levels ...float64) market.Bar {
 // against.
 func (st *strategyState) fillWithin(ord pendingOrder, price float64, i int, bar market.Bar, tick float64, via ...float64) {
 	st.fillEntryOrder(ord, price, i, bar.T, tick)
-	if n := len(st.lots); n > 0 && price != bar.O && st.lots[n-1].entryBar == i && st.lots[n-1].entryID == ord.id {
+	if n := len(st.lots); n > 0 && (price != bar.O || len(via) > 0 && via[0] != bar.O) && st.lots[n-1].entryBar == i && st.lots[n-1].entryID == ord.id {
 		st.lots[n-1].rest, st.lots[n-1].whole = restOf(bar, append(via, price)...), false
 	}
 }
@@ -745,7 +757,7 @@ func (st *strategyState) beforeBar(i int, bar market.Bar, tick float64) {
 				switch {
 				case !hasLimit && !hasStop:
 					st.fillEntryOrder(ord, bar.O, i, bar.T, tick)
-				case hasLimit && !hasStop:
+				case hasLimit && (!hasStop || ord.triggered):
 					if ord.side > 0 && bar.L <= ord.limit {
 						st.fillWithin(ord, math.Min(bar.O, ord.limit), i, bar, tick)
 					} else if ord.side < 0 && bar.H >= ord.limit {
@@ -762,11 +774,23 @@ func (st *strategyState) beforeBar(i int, bar market.Bar, tick float64) {
 						remaining = append(remaining, ord)
 					}
 				default:
-					// Stop-limit: trigger on stop, fill at limit if reachable on this bar.
-					if ord.side > 0 && bar.H >= ord.stop && bar.L <= ord.limit {
-						st.fillWithin(ord, math.Min(math.Max(bar.O, ord.stop), ord.limit), i, bar, tick, max(bar.O, ord.stop))
-					} else if ord.side < 0 && bar.L <= ord.stop && bar.H >= ord.limit {
-						st.fillWithin(ord, math.Max(math.Min(bar.O, ord.stop), ord.limit), i, bar, tick, min(bar.O, ord.stop))
+					// A stop-limit order becomes a limit order at the first stop
+					// touch. Only the portion of the bar after that touch may fill it.
+					var trigger float64
+					if ord.side > 0 && bar.H >= ord.stop {
+						trigger = max(bar.O, ord.stop)
+					} else if ord.side < 0 && bar.L <= ord.stop {
+						trigger = min(bar.O, ord.stop)
+					} else {
+						remaining = append(remaining, ord)
+						continue
+					}
+					ord.triggered = true
+					rest := restOf(bar, trigger)
+					if ord.side > 0 && rest.L <= ord.limit {
+						st.fillWithin(ord, min(trigger, ord.limit), i, bar, tick, trigger)
+					} else if ord.side < 0 && rest.H >= ord.limit {
+						st.fillWithin(ord, max(trigger, ord.limit), i, bar, tick, trigger)
 					} else {
 						remaining = append(remaining, ord)
 					}
@@ -1268,7 +1292,7 @@ func compileStrategyEntry(c *compiler, a []cx, x *callX) (cx, error) {
 		} else if dir < 0 {
 			side = -1
 		}
-		m.strat.queueEntry(idS(m), side, qtyF(m), limitF(m), stopF(m), commentS(m), m.i)
+		m.strat.queueEntry(idS(m), side, qtyF(m), limitF(m), stopF(m), commentS(m), m.i, m.bars[m.i].C)
 		return nan
 	}}, nil
 }

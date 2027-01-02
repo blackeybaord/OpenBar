@@ -191,7 +191,7 @@ func TestGateTradesReach(t *testing.T) {
 		short bool
 	}{{"GATE:BTC_USDT.P", true}, {"BTCUSDT", false}} {
 		a := testApp()
-		a.symbol, a.interval, a.set.Chart.Type = c.sym, "1d", "footprint"
+		a.symbol, a.interval, a.cell.barType = c.sym, "1d", "footprint"
 		a.bars = nil
 		for i := 299; i >= 0; i-- {
 			a.bars = append(a.bars, market.Bar{T: last.AddDate(0, 0, -i).UnixMilli(), O: 1, H: 2, L: 1, C: 1, V: 1})

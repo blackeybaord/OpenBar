@@ -142,6 +142,10 @@ type paperAccount struct {
 	LegacySymbol string  `json:"Symbol,omitzero"`
 	LegacyLast   float64 `json:"Last,omitzero"`
 	ReportOpen   bool    `json:"-"`
+	// until is the time the replay has got to, exclusive, 0 for a live
+	// account. Taken back to an earlier bar, the replay keeps its positions,
+	// and those opened since then have not happened yet (ahead).
+	until int64
 }
 
 func newPaperAccount(initial, leverage float64) paperAccount {
@@ -157,9 +161,9 @@ func newPaperAccount(initial, leverage float64) paperAccount {
 // reset starts the account over with its money and leverage, its report
 // left as it is.
 func (a *paperAccount) reset() {
-	open := a.ReportOpen
+	open, until := a.ReportOpen, a.until
 	*a = newPaperAccount(a.Initial, a.Leverage)
-	a.ReportOpen = open
+	a.ReportOpen, a.until = open, until
 }
 
 // fix makes an account read from a file one to trade with.
@@ -202,6 +206,9 @@ func (a *paperAccount) position(id int) *paperPosition {
 	}
 	return nil
 }
+
+// ahead is whether the replay has yet to get to p's entry.
+func (a *paperAccount) ahead(p paperPosition) bool { return a.until != 0 && p.Time >= a.until }
 
 // markets are the markets the live account has a position or an order in.
 func (a *paperAccount) markets() []string {
@@ -254,8 +261,11 @@ func (a *paperAccount) qtyOn(sym string, side int) (qty float64) {
 
 // markOf is the price p is worth with sym at price: price for a position
 // in sym, the last heard in its market for another, its entry while none
-// has been heard there.
+// has been heard there or the replay is before it.
 func (a *paperAccount) markOf(p paperPosition, sym string, price float64) float64 {
+	if a.ahead(p) {
+		return p.Entry
+	}
 	if p.Symbol == sym && validPrice(price) {
 		return price
 	}
@@ -299,7 +309,7 @@ func (a *paperAccount) liquidation(sym string) (at float64, falling bool) {
 	var net, gross, basis float64
 	cash, worth := a.Cash, 0.0
 	for _, p := range a.Positions {
-		if p.Symbol != sym {
+		if p.Symbol != sym || a.ahead(p) {
 			m := a.markOf(p, sym, 0)
 			cash, worth = cash+p.gain(m), worth+p.Qty*m
 			continue
@@ -332,11 +342,15 @@ func (a *paperAccount) open(sym string, side int, size, price float64, t int64) 
 	return a.fill(sym, side, a.sizeAt(sym, size, price), price, t)
 }
 
-// close closes position id at price, for why, and records the trade.
+// close closes position id at price, for why, and records the trade. One the
+// replay is before the entry of stays open.
 func (a *paperAccount) close(id int, price float64, t int64, why paperExit) bool {
 	p := a.position(id)
-	if p == nil || !validPrice(price) {
+	if p == nil || !validPrice(price) || a.ahead(*p) {
 		return false
+	}
+	if a.until != 0 { // bought inside the bar at t
+		t = max(t, p.Time)
 	}
 	gross := p.gain(price)
 	fee := p.Qty * price * paperFeeRate

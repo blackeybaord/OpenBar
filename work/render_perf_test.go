@@ -402,7 +402,7 @@ func BenchmarkRenderLayer(b *testing.B) {
 			testChartCanvas = quads
 			defer func() { testChartCanvas = false }()
 			a := testApp()
-			a.set.Chart.Type = typ
+			a.cell.barType = typ
 			ob := sampleOrderBook(a.symbol)
 			metrics := computeBookMetrics(ob)
 			k := paletteFor(false)

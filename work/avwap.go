@@ -5,7 +5,6 @@ import (
 	"slices"
 	"sort"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/market"
@@ -22,12 +21,15 @@ type avwapPoint struct {
 	Stdev float64
 }
 
+// validAVWAPSource reports whether src names an anchored VWAP price source.
+func validAVWAPSource(src string) bool {
+	return slices.ContainsFunc(avwapSources, func(o option) bool { return o.key == src })
+}
+
 // avwapSourceKey is d's price source, hlc3 when unset or unknown.
 func avwapSourceKey(d *drawing) string {
-	for _, o := range avwapSources {
-		if o.key == d.Source {
-			return o.key
-		}
+	if validAVWAPSource(d.Source) {
+		return d.Source
 	}
 	return "hlc3"
 }
@@ -52,30 +54,23 @@ func computeAnchoredVWAPSource(bars []market.Bar, anchorT int64, src string) (an
 		return -1, nil
 	}
 
-	hasVol := false
-	for i := anchorIdx; i < len(bars); i++ {
-		if v := bars[i].V; v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) {
-			hasVol = true
-			break
-		}
-	}
+	hasVol := slices.ContainsFunc(bars[anchorIdx:], func(b market.Bar) bool { return usableVolume(b.V) })
 
 	price := source(bars, src)
 	pts = make([]avwapPoint, 0, len(bars)-anchorIdx)
 	var sumV, mean, m2, stdev float64
-	have := false
 	for i := anchorIdx; i < len(bars); i++ {
 		b := bars[i]
 		tp := price(i)
 		w := 1.0
 		if hasVol {
-			if b.V > 0 && !math.IsNaN(b.V) && !math.IsInf(b.V, 0) {
+			w = 0
+			if usableVolume(b.V) {
 				w = b.V
-			} else {
-				w = 0
 			}
 		}
-		if w > 0 {
+		switch {
+		case w > 0:
 			if sumV == 0 {
 				sumV, mean, m2, stdev = w, tp, 0, 0
 			} else {
@@ -85,18 +80,18 @@ func computeAnchoredVWAPSource(bars []market.Bar, anchorT int64, src string) (an
 				m2 += w * delta * (tp - mean)
 				stdev = math.Sqrt(max(m2/sumV, 0))
 			}
-			have = true
-			pts = append(pts, avwapPoint{Idx: i, VWAP: mean, Stdev: stdev})
-		} else if have {
-			pts = append(pts, avwapPoint{Idx: i, VWAP: mean, Stdev: stdev})
-		} else {
+		case sumV == 0:
 			// Leading zero-volume bar before the first volume bar: anchor at its
 			// typical price without polluting sumV.
-			pts = append(pts, avwapPoint{Idx: i, VWAP: tp, Stdev: 0})
+			mean, stdev = tp, 0
 		}
+		pts = append(pts, avwapPoint{Idx: i, VWAP: mean, Stdev: stdev})
 	}
 	return anchorIdx, pts
 }
+
+// usableVolume reports whether v is a volume to weight a bar by.
+func usableVolume(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 type avwapMemo struct {
 	bars       barStamp
@@ -123,7 +118,7 @@ func (a *application) anchored(bars []market.Bar, d *drawing) (int, []avwapPoint
 // avwapStart is the anchor bar and its source price, HLC3 when src is unset
 // or unknown.
 func avwapStart(bars []market.Bar, t int64, src string) (int, float64) {
-	if !slices.ContainsFunc(avwapSources, func(o option) bool { return o.key == src }) {
+	if !validAVWAPSource(src) {
 		src = "hlc3"
 	}
 	i := sort.Search(len(bars), func(i int) bool { return bars[i].T >= t })
@@ -139,11 +134,7 @@ func clampAVWAPAnchor(d *drawing, bars []market.Bar) {
 	if len(bars) == 0 || len(d.Pts) == 0 {
 		return
 	}
-	if d.Pts[0].T < bars[0].T {
-		d.Pts[0].T = bars[0].T
-	} else if d.Pts[0].T > bars[len(bars)-1].T {
-		d.Pts[0].T = bars[len(bars)-1].T
-	}
+	d.Pts[0].T = min(max(d.Pts[0].T, bars[0].T), bars[len(bars)-1].T)
 	if i, price := avwapStart(bars, d.Pts[0].T, avwapSourceKey(d)); i >= 0 {
 		d.Pts[0] = point{T: bars[i].T, P: price}
 	}
@@ -248,22 +239,4 @@ func (a *application) hitAVWAP(m mapper, d *drawing, x, y float32) bool {
 		}
 	}
 	return false
-}
-
-// strokeCurve strokes a polyline across indices i0..i1 in style. A dashed or
-// dotted curve goes through liner's own dash state, which carries the phase
-// across vertices and keeps drawing across segments shorter than a pixel.
-func strokeCurve(p *ui.Painter, x, y func(int) float32, i0, i1 int, w float32, c s.Color, style int) {
-	if i1 <= i0 {
-		return
-	}
-	l := liner{p: p, w: w, c: c}
-	if style != lineSolid {
-		l.on, l.off = dashOf(style, w)
-	}
-	l.moveTo(x(i0), y(i0))
-	for i := i0 + 1; i <= i1; i++ {
-		l.lineTo(x(i), y(i))
-	}
-	l.flush()
 }

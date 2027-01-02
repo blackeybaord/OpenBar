@@ -1,6 +1,7 @@
 // Package lang says OpenBar's words in the language it shows. The code
 // writes them in simplified Chinese, as OpenBar first spoke; hant has them in
-// Taiwan's traditional Chinese, en in English, es in Spanish, ar in Arabic.
+// Taiwan's traditional Chinese, en in English, es in Spanish, vi in Vietnamese,
+// ar in Arabic.
 package lang
 
 import (
@@ -19,7 +20,7 @@ type language struct {
 	words []map[string]string
 }
 
-var languages = [...]language{{"zh", nil}, {"en", []map[string]string{en}}, {"es", []map[string]string{es, en}}, {"ar", []map[string]string{ar, en}},
+var languages = [...]language{{"zh", nil}, {"en", []map[string]string{en}}, {"es", []map[string]string{es, en}}, {"vi", []map[string]string{vi, en}}, {"ar", []map[string]string{ar, en}},
 	{hantTag, []map[string]string{hant}}}
 
 const hantTag = "zh-Hant"
@@ -29,7 +30,8 @@ var shown atomic.Int32 // of languages
 // Set shows the language of tag, as mygo.App.Locale names it: Chinese for
 // any of Chinese ("zh-Hans", "zh-CN") and for none, traditional where the tag
 // or its region writes so ("zh-Hant", "zh-TW", "zh-HK"), Spanish for any of
-// Spanish ("es-MX") and Arabic for any of Arabic, English for the rest.
+// Spanish ("es-MX"), Vietnamese for any of Vietnamese ("vi-VN") and Arabic for
+// any of Arabic, English for the rest.
 func Set(tag string) {
 	base, rest, _ := strings.Cut(tag, "-")
 	if base == "zh" && (strings.HasPrefix(rest, "Hant") || rest == "TW" || rest == "HK" || rest == "MO") {
@@ -45,7 +47,7 @@ func Set(tag string) {
 	shown.Store(int32(i))
 }
 
-// Shown is the language OpenBar shows: "zh", "zh-Hant", "en", "es" or "ar".
+// Shown is the language OpenBar shows: "zh", "zh-Hant", "en", "es", "vi" or "ar".
 func Shown() string { return languages[shown.Load()].tag }
 
 // Chinese is whether OpenBar shows Chinese, simplified or traditional: where it does not, dates, large
@@ -122,7 +124,7 @@ func Signed(s string) string {
 	return s
 }
 
-var verb = regexp.MustCompile(`%[-+# 0]*[0-9.*]*[a-zA-Z%]`)
+var verb = regexp.MustCompile(`%[-+# 0]*[0-9.*]*(?:\[\d+\])?[a-zA-Z%]`)
 
 // markVerbs is format, of a language written right to left, with each of its
 // arguments kept as it is written. The text still starts from the right where

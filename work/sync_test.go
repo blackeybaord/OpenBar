@@ -733,8 +733,12 @@ func TestSyncTabNames(t *testing.T) {
 			t.Fatalf("%s: the tab is %q and %q, want %q, on the lists %q and %q", when, x, y, want, a.set.ActiveDeck, b.set.ActiveDeck)
 		}
 	}
+	a.barType, a.renkoBox, a.renkoWicks, a.syncGroup = "renko", 25, true, "red"
 	a.nameTab(a.tabs[0], "Swing")
 	step("named", "Swing")
+	if b.barType != "renko" || b.renkoBox != 25 || !b.renkoWicks || b.syncGroup != "red" {
+		t.Fatalf("synced chart: %+v in group %q", b.barStyle(), b.syncGroup)
+	}
 
 	doc, _, _ := parseSync([]byte(readText(t, file)))
 	key := tabPrefix + idName(a.tabs[0].ID)
@@ -749,6 +753,9 @@ func TestSyncTabNames(t *testing.T) {
 	data, _ := json.Marshal(doc)
 	write(t, file, string(data))
 	step("a market changed on an older version", "Swing")
+	if a.barType != "renko" || b.barType != "renko" || b.renkoBox != 25 || !b.renkoWicks || a.syncGroup != "red" || b.syncGroup != "red" {
+		t.Fatal("an older client erased the chart type or the group")
+	}
 	if a.symbol != "ETHUSDT" || b.symbol != "ETHUSDT" {
 		t.Fatalf("on %s and %s", a.symbol, b.symbol)
 	}

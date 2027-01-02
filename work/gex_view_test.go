@@ -16,6 +16,21 @@ import (
 	"candle/market"
 )
 
+func TestGEXScenarioTick(t *testing.T) {
+	t.Cleanup(func() { lang.Set("") })
+	for _, language := range []string{"en", "zh-CN", "zh-TW", "ar"} {
+		lang.Set(language)
+		for _, tc := range []struct {
+			pct  float64
+			want string
+		}{{-gexReach, "-30%"}, {0, "0%"}, {gexReach, "+30%"}} {
+			if got := gexScenarioTick(tc.pct); got != lang.Signed(tc.want) {
+				t.Errorf("%s tick %g: %q, want %q", language, tc.pct, got, lang.Signed(tc.want))
+			}
+		}
+	}
+}
+
 // sampleGEXOptions is a BTC book around spot: today's calls at the strike
 // nearest it (the magnet), a call wall 2 strikes above, a put wall 2 below.
 func sampleGEXOptions(spot float64) []market.Option {

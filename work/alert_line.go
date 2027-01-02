@@ -86,7 +86,7 @@ func (a *application) alertLine(al *priceAlert) (l alertLine, why string) {
 		bars, _ := a.displayBarsOf(a.live())
 		l.m = mapper{bars: bars, iv: a.intervalMs(), sched: a.schedule(), ax: axis{log: st.Scale == "log"}}
 	})
-	l.bar = alertBar{c.interval + " " + st.Type, l.m.bars[len(l.m.bars)-1].T}
+	l.bar = alertBar{c.interval + " " + c.chartType(), l.m.bars[len(l.m.bars)-1].T}
 	var ok bool
 	if l.level, ok = l.at(l.bar.t); !ok {
 		return l, lang.T("画线没到最新 K 线")

@@ -96,7 +96,7 @@ func scriptKind(key string, s *pine.Script, category, alias string) indKind {
 		k.decimals = -3 // as many as the values need
 	}
 	for _, in := range s.Inputs {
-		pd := paramDef{name: in.Title, def: in.Def, lo: -1e9, hi: 1e9, step: 1, whole: in.Kind == "int" || in.Kind == "integer", tip: in.Tooltip, quiet: in.Quiet, group: in.Group, inline: in.Inline}
+		pd := paramDef{name: in.Title, def: in.Def, lo: -1e9, hi: 1e9, step: 1, whole: in.Kind == "int" || in.Kind == "integer", tip: in.Tooltip, quiet: in.Quiet, group: in.Group, inline: in.Inline, confirm: in.Confirm}
 		if !math.IsNaN(in.Def) { // a default past the bounds stays the default
 			pd.lo, pd.hi = min(pd.lo, in.Def), max(pd.hi, in.Def)
 		}
@@ -142,7 +142,7 @@ func scriptKind(key string, s *pine.Script, category, alias string) indKind {
 		k.params = append(k.params, pd)
 	}
 	for _, in := range s.Times() {
-		k.times = append(k.times, paramDef{name: in.Title, kind: paramTime, tip: in.Tooltip, group: in.Group, inline: in.Inline, before: in.At})
+		k.times = append(k.times, paramDef{name: in.Title, kind: paramTime, tip: in.Tooltip, group: in.Group, inline: in.Inline, before: in.At, confirm: in.Confirm})
 	}
 	for _, p := range s.Plots {
 		pd := plotDef{name: p.Title, style: plotLine, width: max(p.Width, 1), hidden: p.Hidden, dynamic: p.Dynamic}

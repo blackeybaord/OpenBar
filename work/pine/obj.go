@@ -968,7 +968,7 @@ func init() {
 				textDef = colors["black"]
 			}
 			pt, xl, yl := at(o, pts, "point", "x", "y"), o.num("xloc", xlocIndex), o.num("yloc", LocAbsolute)
-			col, tcol, st, sz, text := o.num("color", float64(colors["blue"])), o.num("textcolor", float64(textDef)), o.num("style", ShapeLabelDown), o.num("size", 0), o.text("text")
+			col, tcol, st, sz, text := o.num("color", float64(colors["blue"])), o.num("textcolor", float64(textDef)), o.num("style", ShapeLabelDown), o.num("size", 3), o.text("text") // size.normal
 			ov := o.overlay(c)
 			return objX(objLabel, func(m *Machine) float64 {
 				xloc := xl(m)

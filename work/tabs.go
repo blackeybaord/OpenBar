@@ -322,7 +322,7 @@ func (a *application) addTab(ts tabSettings) int { return a.insertTab(len(a.tabs
 // shows it. It starts with the watchlist shown now.
 func (a *application) insertTab(i int, ts tabSettings) int {
 	if len(ts.Charts) == 0 {
-		ts.Charts = []chartSettings{{Symbol: a.symbol, Interval: a.interval}}
+		ts.Charts = []chartSettings{{Symbol: a.symbol, Interval: a.interval, barStyle: a.saved().barStyle}}
 	}
 	deck := a.set.ActiveDeck
 	ts.ID, ts.Deck = nextID(0), &deck
@@ -404,7 +404,7 @@ func (a *application) openSymbolForTab(i int) {
 // is picked.
 func (a *application) tabAddBlank() {
 	a.captureTab()
-	a.tabAdds(tabSettings{Sync: a.set.Sync, Charts: []chartSettings{{Interval: a.interval}}})
+	a.tabAdds(tabSettings{Sync: a.set.Sync, Charts: []chartSettings{{Interval: a.interval, barStyle: a.saved().barStyle}}})
 }
 
 // tabAdd asks for the market a tab as the one shown shows: 快速创建, the quick

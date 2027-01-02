@@ -58,6 +58,41 @@ func TestFormatLabels(t *testing.T) {
 	}
 }
 
+func TestMintickDecimals(t *testing.T) {
+	s, err := Compile("//@version=6\nindicator(\"mintick\")\nlog.info(str.tostring(close, format.mintick))\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		tick, price float64
+		want        string
+	}{
+		{0.25, 5000.25, "5000.25"}, // ES and NQ
+		{0.25, 5000.7, "5000.75"},
+		{0.25, 5000, "5000.00"},
+		{0.25, -1.25, "-1.25"},
+		{0.125, 10.125, "10.125"},
+		{0.03125, 110.03125, "110.03125"},
+		{2.5, 102.4, "102.5"},
+		{0.01, 1.004, "1.00"},
+		{0.05, 600.05, "600.05"},
+		{0.005, 1.005, "1.005"},
+		{1e-8, 0.00000123, "0.00000123"},
+		{1, 5000.25, "5000"},
+		{10, 5004, "5000"},
+	} {
+		env := testEnv
+		env.Tick = tt.tick
+		m := s.Run(nil, closes(tt.price), nil, 0, env)
+		if m.Err != nil {
+			t.Fatal(m.Err)
+		}
+		if len(m.Logs) != 1 || m.Logs[0].Msg != tt.want {
+			t.Errorf("%v at tick %v: logs = %+v, want %q", tt.price, tt.tick, m.Logs, tt.want)
+		}
+	}
+}
+
 func TestFormatErrors(t *testing.T) {
 	for _, tt := range []struct{ format, args string }{
 		{"{0,number,0.0E0}", "1"},

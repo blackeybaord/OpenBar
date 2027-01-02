@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
+	"candle/market"
 )
 
 // A phone has no room for the desktop's columns: the chart and the watchlist
@@ -62,6 +63,87 @@ func (a *application) chartEdges(c *ui.Context) phoneEdges {
 	return e
 }
 
+// axisWidth is how wide the chart's price axis is. It is read as a signal is.
+func (cl *cell) axisWidth() float32 {
+	if cl.axisWide == nil {
+		return axisW
+	}
+	return cl.axisWide.Get()
+}
+
+// fitAxis is the width the price axis wants: on a phone what the longest of
+// the loaded bars' prices and the countdown take, which does not change as the
+// chart moves, and a computer's at most.
+func (a *application) fitAxis() float32 {
+	if !a.phone {
+		return axisW
+	}
+	bars, _ := a.displayBars()
+	if len(bars) == 0 { // as it was until the next market's come
+		return a.axisWidth()
+	}
+	st := &a.set.Chart
+	lo, hi := priceRange(bars)
+	price := formatPrice(hi+(hi-lo)*0.15, a.chartDecimals(bars[len(bars)-1].C)) // the axis goes on past the highest
+	if st.Scale == "percent" {
+		price = pctText((hi/lo-1)*100, 2)
+	}
+	size := float32(st.TextSize)
+	w := max(axisTextW(price, size+0.5, 600), axisTextW(countdown(max(a.intervalMs(), 86_400_000)-1000), size, 400))
+	if _, panes := a.layout(0); len(panes) > 0 {
+		w = max(w, axisTextW("-000.00M", size+0.5, 400))
+	}
+	return min(float32(math.Ceil(float64(w)))+8, axisW)
+}
+
+func axisTextW(text string, size float32, weight int) float32 {
+	glyphs := ui.Shape(text, ui.Font{Size: size, Weight: weight, Features: "tnum"})
+	last := glyphs[len(glyphs)-1]
+	return last.X + last.Advance
+}
+
+// axisPad is how far from the left of a price axis w wide its texts begin.
+func axisPad(w float32) float32 {
+	if w < axisW {
+		return 4
+	}
+	return 8
+}
+
+const phoneStepSize = 44
+
+// phoneStepRoom is how high the arrows through the watchlist stand at a
+// phone's chart's foot: nothing where there is no other market to go to, or a
+// trade bar, a replay or drawing needs the place.
+func (a *application) phoneStepRoom() float32 {
+	if !a.phone || a.phoneDraw || a.set.Paper.On || a.realTrade.On || a.replay.active || a.replay.picking || len(a.shownSyms()) < 2 {
+		return 0
+	}
+	return phoneStepSize
+}
+
+// phoneSteps are the arrows in the chart's bottom corners to the market above
+// and below in the watchlist.
+func (a *application) phoneSteps(k palette, room *ui.Signal[float32]) {
+	cl := a.cell
+	ui.Show(func() bool { return room.Get() > 0 }, func() {
+		step := func(key, label string, icon *ui.SVG, side mygostyle.Attr, by int) {
+			b := ui.ButtonBase().Key(key).Style(mygostyle.Position(mygostyle.Absolute), side, mygostyle.Bottom(timeH+4), mygostyle.Width(phoneStepSize), mygostyle.Height(phoneStepSize), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Label(lang.T(label))
+			b.Children(func() {
+				ui.Box().Style(mygostyle.Width(34), mygostyle.Height(34), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(17), mygostyle.Background(k.field.Alpha(0.85)), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)).Children(func() {
+					ui.Icon(icon).Style(mygostyle.Width(16), mygostyle.Height(16), mygostyle.TextColor(k.text))
+				})
+			})
+			b.OnClick(func() {
+				a.stepWatch(by)
+				a.publishUI()
+			})
+		}
+		step("step-prev", "上一个自选品种", chevronLeftIcon, mygostyle.Left(4+a.edges.left), -1)
+		step("step-next", "下一个自选品种", chevronIcon, mygostyle.Right(func() float32 { return cl.axisWidth() + 4 }), 1)
+	})
+}
+
 // phoneBar is a bar across a phone h high, its line from edge to edge and what
 // is in it inside the safe area.
 func phoneBar(h float32, line mygostyle.Attr) ui.Element {
@@ -106,7 +188,7 @@ func (a *application) phoneHeader(t *ui.Theme, k palette, wide bool) {
 		return head{a.symbol, last, chg, ok, moved}
 	})
 	phoneBar(phoneHeadH, mygostyle.Of(mygostyle.BorderColor(k.line), mygostyle.BorderWidth(0, 0, 1, 0))).Children(func() {
-		ui.Row().Key("phone-head").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 8).Logical()), mygostyle.Align(mygostyle.Center)).Children(func() {
+		ui.Row().Key("phone-head").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 8).Logical()), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center)).Children(func() {
 			b := ui.ButtonBase().Key("phone-symbol").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(phoneHeadH-6), mygostyle.Padding(0, 4), mygostyle.Radius(6)).Label(lang.T("切换品种"))
 			b.OnClick(func() { a.openSymSearch("") })
 			b.Children(func() {
@@ -139,8 +221,9 @@ func (a *application) phoneHeader(t *ui.Theme, k palette, wide bool) {
 			if wide {
 				a.intervalBar(t, k)
 			}
-			ui.DynamicOn(modelValue(a, func() string { return a.set.Chart.Type }).Get, func(string) { a.chartTypeButton(t, k) })
+			ui.DynamicOn(modelValue(a, func() string { return a.chartType() }).Get, func(string) { a.chartTypeButton(t, k) })
 			a.indicatorsButton(t, k)
+			a.fullscreenButton(t, k)
 			more := ui.ButtonBase().Key("phone-more").Style(mygostyle.Width(36), mygostyle.Height(36), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6)).Label(lang.T("更多功能"))
 			more.Children(func() {
 				ui.Icon(phoneMoreIcon).Style(mygostyle.Width(20), mygostyle.Height(20), mygostyle.TextColor(t.Text))
@@ -159,7 +242,15 @@ var phoneMoreIcon = svg("<circle cx='3' cy='8' r='1.3' fill='currentColor'/><cir
 // bar's other tools.
 func (a *application) phoneMoreMenu(m *ui.Menu) {
 	m.Item(lang.T("画图")).OnClick(a.startPhoneDraw)
+	if hasSessions(a.symbol) {
+		name, on := lang.T("显示盘前盘后"), a.set.StocksETH
+		if !market.IsUSStock(a.symbol) {
+			name, on = lang.T("显示夜盘"), !a.set.FuturesRTH
+		}
+		m.Item(name).Checked(on).Disabled(a.intervalMs() >= 86_400_000).OnClick(a.switchSession)
+	}
 	m.Item(lang.T("价格警报")).OnClick(func() { a.openAlerts(0) })
+	m.Item(lang.T("全屏")).Checked(a.chartWindow.fullScreen).OnClick(a.toggleFullScreen)
 	r := &a.replay
 	replay := "回放"
 	if r.active || r.picking {
@@ -205,6 +296,7 @@ func (a *application) phoneIntervals(t *ui.Theme, k palette) {
 func (a *application) phoneWatchPage(t *ui.Theme, k palette) {
 	ui.Column().Key("phone-watch").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Background(k.bg)).Children(func() {
 		a.watchBarWith(t, k, func() {
+			a.fullscreenButton(t, k)
 			ui.Show(modelValue(a, a.hasGoogleAccount).Get, func() {
 				a.accountButton(t, k)
 			})
@@ -212,7 +304,7 @@ func (a *application) phoneWatchPage(t *ui.Theme, k palette) {
 		a.watchTable(t, k, func() float32 { return float32(math.Floor(float64(a.winW))) }, false)
 		// The chart is not up to tell of an alert firing. noticeBar keeps
 		// right of it clear for a price axis, which there is none of here.
-		ui.Box().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Left(0), mygostyle.Right(-axisW)).PassThrough(true).Children(func() {
+		ui.Box().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Left(0), mygostyle.Right(func() float32 { return -a.axisWidth() })).PassThrough(true).Children(func() {
 			a.noticeRegion(t, k)
 		})
 	})

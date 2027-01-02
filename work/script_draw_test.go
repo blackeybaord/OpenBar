@@ -233,6 +233,52 @@ fill(p1, p2, color = color.rgb(0, 255, 255))
 	}
 }
 
+func TestScriptNegativeOffsetZoom(t *testing.T) {
+	for _, style := range []string{"plot.style_line", "plot.style_stepline"} {
+		t.Run(style, func(t *testing.T) {
+			a, dir := customApp(t)
+			a.bars = fakeBars(1000, 3_600_000)
+			a.view.spacing, a.view.offset = 4.25, 5
+			write(t, filepath.Join(dir, "Negative offset.pine"), `//@version=6
+indicator("Negative offset", overlay=true)
+plot(close, color=#ff00ff, linewidth=3, style=`+style+`, offset=-56)
+`)
+			files, _ := readScripts(dir, nil)
+			a.takeScripts(files, false)
+			tt := newTester(a, true)
+			defer tt.Close()
+			for _, tc := range []struct {
+				name    string
+				spacing float32
+				visible bool
+			}{
+				{"wide", 4.25, true},
+				{"zoomed", 16, false},
+				{"restored", 4.25, true},
+			} {
+				a.view.spacing = tc.spacing
+				if !tc.visible {
+					m := a.mapper()
+					if x := m.v.x(len(m.bars)-1-56, m.w, len(m.bars)) + m.v.spacing/2; x >= 0 {
+						t.Fatalf("shifted plot still reaches the chart at x=%g", x)
+					}
+				}
+				a.cell.repaintData()
+				tt.Frame()
+				tt.Frame()
+				r := ui.Rect{X: chartLeft(a) + 1, Y: chartTop(a) + 30, W: a.plotW - 2, H: a.plotH - 31}
+				pixels := countPixels(tt.Image(), r, func(c color.RGBA) bool {
+					return c.R > 200 && c.G < 80 && c.B > 200
+				})
+				t.Logf("%s: spacing=%g, plot pixels=%d", tc.name, tc.spacing, pixels)
+				if (pixels > 0) != tc.visible {
+					t.Fatalf("%s: plot visible=%v, want %v", tc.name, pixels > 0, tc.visible)
+				}
+			}
+		})
+	}
+}
+
 // What is shifted past the newest bar is drawn there for the built-in lines
 // and backgrounds too, and the prices fit it.
 func TestShiftedPastLastBar(t *testing.T) {

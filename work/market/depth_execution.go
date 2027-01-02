@@ -52,7 +52,9 @@ func (b OrderBook) EstimateExecution(qty float64, buy bool) (ExecutionEstimate, 
 	r.VWAP = notional / r.Filled
 	r.MidBps = sign * (r.VWAP - mid) / mid * 10000
 	r.TouchBps = sign * (r.VWAP - side[0].Price) / side[0].Price * 10000
-	if !positive(r.VWAP) || math.IsNaN(r.MidBps) || math.IsInf(r.MidBps, 0) || math.IsNaN(r.TouchBps) || math.IsInf(r.TouchBps, 0) {
+	// With finite positive VWAP and quotes, bps cannot be NaN, but
+	// finite input prices can still overflow the calculated cost.
+	if !positive(r.VWAP) || math.IsInf(r.MidBps, 0) || math.IsInf(r.TouchBps, 0) {
 		return ExecutionEstimate{}, false
 	}
 	// Tolerate only floating point summation error, not missing depth.

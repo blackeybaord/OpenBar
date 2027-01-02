@@ -337,7 +337,7 @@ plot(close)`
 			}
 			a, ind := pineHistoryApp(t, src)
 			if mode == "renko" {
-				a.set.Chart.Type = "renko"
+				a.cell.barType = "renko"
 			}
 			if mode == "replay" {
 				a.replay.active, a.replay.full = true, a.bars
@@ -379,7 +379,7 @@ func TestPineHistoryIgnoresStalePage(t *testing.T) {
 			case "cancel":
 				cancel()
 			case "renko":
-				a.set.Chart.Type = "renko"
+				a.cell.barType = "renko"
 			case "empty":
 				a.bars = nil
 			}

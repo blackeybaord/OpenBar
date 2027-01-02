@@ -164,7 +164,7 @@ func barClose(t int64, iv interval) int64 {
 }
 
 const (
-	axisW      = 80 // the price axis on the right
+	axisW      = 80 // the price axis on the right, a phone's less (axisWidth)
 	timeH      = 28 // the time axis at the bottom
 	minSpacing = 0.25
 	maxSpacing = 48
@@ -595,8 +595,8 @@ var minuteLabels = func() string {
 	return labels.String()
 }()
 
-// A dayBreak is where a day begins among the bars: in bar i, frac of the way
-// from its open to its close.
+// A dayBreak is where a day, or another period, begins among the bars: in
+// bar i, frac of the way from its open to its close.
 type dayBreak struct {
 	i    int
 	frac float32

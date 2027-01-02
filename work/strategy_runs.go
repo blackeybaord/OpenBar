@@ -824,11 +824,11 @@ func (a *application) autoRunCell(run *autoTradeRuntime) *cell {
 // strategy from synthetic candles to raw candles.
 func (a *application) autoRunBars(cl *cell) []market.Bar {
 	bars := cl.live()
-	switch a.set.Chart.Type {
+	switch cl.chartType() {
 	case "heikin":
 		return heikinAshiBars(bars)
 	case "renko":
-		bricks, _ := renkoBars(bars, a.set.Chart.RenkoBox, a.set.Chart.RenkoWicks)
+		bricks, _ := renkoBars(bars, cl.renkoBox, cl.renkoWicks)
 		return bricks
 	default:
 		return bars

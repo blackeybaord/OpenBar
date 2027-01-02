@@ -16,7 +16,7 @@ import (
 
 const circleLabelScript = `//@version=6
 indicator("Circle label sizes", overlay=true)
-circleSize = input.string(size.tiny, "Circle size", options=[size.tiny, size.small, size.normal, size.huge])
+circleSize = input.string(size.tiny, "Circle size", options=[size.tiny, size.small, size.normal, size.huge, size.auto])
 transparency = input.int(0, "Transparency")
 if barstate.islast
     dot = label.new(bar_index-20, close, "", style=label.style_circle, color=color.new(color.rgb(255,0,0), transparency), size=size.tiny)
@@ -77,7 +77,10 @@ func TestScriptCircleLabelSize(t *testing.T) {
 			tt.SetScale(tc.scale)
 			for _, size := range []struct {
 				input, diameter float32
-			}{{0, 22}, {1, 24}, {2, 28}, {3, 44}, {0, 22}} {
+			}{{0, 22}, {1, 24}, {2, 28}, {3, 44}, {4, 7}, {0, 22}} {
+				if size.input == 4 && tc.transparency > 0 {
+					continue // so small, its see-through edge is too faint to measure
+				}
 				ind.Params[0] = float64(size.input)
 				a.cell.repaintData()
 				tt.Frame()

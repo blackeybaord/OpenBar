@@ -1448,6 +1448,11 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 		}
 		return cx{}, errAt(x.t, "OpenBar 不认识函数 %s", x.fn)
 	}
+	if b.byOptions != nil && len(x.args) > 2 && x.args[2].name == "" {
+		if _, ok := x.args[2].x.(*tupleX); ok {
+			b = b.byOptions
+		}
+	}
 	args, err := c.args(x, b.params, sc)
 	if err != nil {
 		return cx{}, err

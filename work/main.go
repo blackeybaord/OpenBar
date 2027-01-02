@@ -147,12 +147,12 @@ func main() {
 	}
 	// English for those who read no Chinese; Traditional Chinese readers
 	// get OpenBar's Simplified, and MyGo's own controls in Traditional.
-	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant", "es")
+	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant", "es", "vi")
 	// Arabic turns the windows right to left, so MyGo is told of it only once
 	// it is chosen: a system in Arabic would else mirror them in English.
 	speak := func(tag string) {
 		if tag == "ar" {
-			mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant", "es", "ar")
+			mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant", "es", "vi", "ar")
 		}
 	}
 	// Spanish has English among it still: for those who choose it, not for
@@ -187,6 +187,7 @@ func main() {
 			Content:              ui.View(a.render),
 		})
 		a.mainWindow().os = win
+		a.watchFullScreen(a.mainWindow())
 		win.OnFocus(func() { a.activate(a.mainWindow()) })
 		win.OnClosed(func() { // the others go with it, and come back with it
 			a.quitting = true

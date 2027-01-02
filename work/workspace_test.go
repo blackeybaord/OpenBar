@@ -197,21 +197,26 @@ func TestLayoutMenuManages(t *testing.T) {
 // Settings that fail to save say so on the chart till they do.
 func TestSaveFailureShows(t *testing.T) {
 	a := testApp()
+	a.saveWorkspace("早盘")
 	dir := t.TempDir()
 	blocker := filepath.Join(dir, "file")
 	os.WriteFile(blocker, nil, 0o644)
 	a.file = filepath.Join(blocker, "settings.json") // its folder is a file
 	tt := newTester(a, true)
-	a.save()
-	tt.Frame()
+	press(tt, ui.Cmd, ui.KeyS)
 	shot(t, tt, "save-failed")
 	if a.saveErr == "" || !tt.HasText("设置没存上") {
 		t.Fatalf("a failed save shows nothing: %q", a.saveErr)
 	}
+	if tt.HasText("已保存布局「早盘」") {
+		t.Fatal("reported the layout saved while the settings write failed")
+	}
 	a.file = filepath.Join(dir, "settings.json")
-	a.save()
-	tt.Frame()
+	press(tt, ui.Cmd, ui.KeyS)
 	if a.saveErr != "" || tt.HasText("设置没存上") {
 		t.Fatal("the notice stays after the settings saved")
+	}
+	if !tt.HasText("已保存布局「早盘」") {
+		t.Fatal("missing layout confirmation after a successful save")
 	}
 }

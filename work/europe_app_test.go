@@ -51,7 +51,7 @@ func TestEuropeanETFFromTheSearch(t *testing.T) {
 		t.Fatal("a 15-minute-late ETF said to be live")
 	}
 	berlin, _ := time.LoadLocation("Europe/Berlin")
-	if got := a.dayOf()(time.Date(2026, 3, 3, 15, 0, 0, 0, berlin).UnixMilli()); got != time.Date(2026, 3, 3, 9, 0, 0, 0, berlin).UnixMilli() {
+	if got := a.periodStart("1d")(time.Date(2026, 3, 3, 15, 0, 0, 0, berlin).UnixMilli()); got != time.Date(2026, 3, 3, 9, 0, 0, 0, berlin).UnixMilli() {
 		t.Fatalf("Xetra's day begins at %s", time.UnixMilli(got).In(berlin))
 	}
 }
@@ -247,7 +247,7 @@ func TestBucharestStockExchange(t *testing.T) {
 	a = yahooApp("BVB:TLV", "1h", 3_600_000)
 	bucharest, _ := time.LoadLocation("Europe/Bucharest")
 	day := time.Date(2026, 7, 14, 15, 0, 0, 0, bucharest)
-	if got := a.dayOf()(day.UnixMilli()); got != time.Date(2026, 7, 14, 10, 0, 0, 0, bucharest).UnixMilli() {
+	if got := a.periodStart("1d")(day.UnixMilli()); got != time.Date(2026, 7, 14, 10, 0, 0, 0, bucharest).UnixMilli() {
 		t.Fatalf("Bucharest's day begins at %s", time.UnixMilli(got).In(bucharest))
 	}
 }

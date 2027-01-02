@@ -996,6 +996,8 @@ func (a *application) drawRealTrading(p *ui.Painter, plot ui.Rect, y func(float6
 	}
 }
 
+const realLevelInset = 8
+
 // drawRealStopTag paints a stop/target price pill centred on its line, right
 // against the price axis. It runs inside drawChart, in the very same frame and
 // with the very same price->pixel map as the dashed line, so zooming, panning
@@ -1006,7 +1008,7 @@ func drawRealStopTag(p *ui.Painter, plot ui.Rect, yy float32, price float64, col
 	tw, _ := paintTextSize(p, 0, sp)
 	const padX, tagH = float32(7), float32(22)
 	w := tw + 2*padX
-	x := plot.X + plot.W - axisW - 8 - w
+	x := plot.X + plot.W - realLevelInset - w
 	// One-pixel accent frame, like the old UI pill's border.
 	p.Fill(ui.Rect{X: x - 1, Y: yy - tagH/2 - 1, W: w + 2, H: tagH + 2}, k.accent.Alpha(0.7), 5)
 	p.Fill(ui.Rect{X: x, Y: yy - tagH/2, W: w, H: tagH}, k.field, 4)
@@ -1091,7 +1093,7 @@ func (a *application) buildRealTradingOverlay(t *ui.Theme, k palette) {
 			// The live position's PnL pill lives on the left of the chart.
 			row = row.Style(mygostyle.Left(8))
 		} else {
-			row = row.Style(mygostyle.Right(axisW + 8))
+			row = row.Style(mygostyle.Right(a.axisWidth() + realLevelInset))
 		}
 		if stopTag {
 			row.Style(mygostyle.Background(mygostyle.Transparent), mygostyle.BorderWidth(0), mygostyle.BorderColor(mygostyle.Transparent)).Children(children)

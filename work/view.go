@@ -300,13 +300,16 @@ func (a *application) skin(c *ui.Context) skin {
 
 // shortcuts are a window's keys.
 func (a *application) shortcuts() {
+	// First, as MyGo runs the last shortcut made of a key: every other Esc
+	// comes before the one leaving full screen.
+	a.fullScreenShortcuts()
 	w := a.chartWindow
 	replayKeys := modelValue(a, func() [3]bool { return [3]bool{a.replay.active, a.replay.picking, a.modalOpen() || a.typing()} })
 	ui.DynamicOn(replayKeys.Get, func([3]bool) { a.in(w, a.replayShortcuts) })
-	drawingKeys := modelValue(a, func() [8]bool {
-		return [8]bool{a.modalOpen() || a.typing(), a.sel != 0, a.indSel != 0 || a.tool != "" || a.creating != nil || a.ruler.state != rulerOff, a.creating != nil && a.creating.Kind == "path", len(a.undo) > 0, len(a.redo) > 0, a.clip != nil && a.clipSym == a.symbol, a.replay.picking}
+	drawingKeys := modelValue(a, func() [9]bool {
+		return [9]bool{a.modalOpen() || a.typing(), a.sel != 0, a.indSel != 0 || a.tool != "" || a.creating != nil || a.ruler.state != rulerOff, a.creating != nil && a.creating.Kind == "path", len(a.undo) > 0, len(a.redo) > 0, a.clip != nil && a.clipSym == a.symbol, a.replay.picking, a.picksPoints()}
 	})
-	ui.DynamicOn(drawingKeys.Get, func([8]bool) { a.in(w, a.drawingShortcuts) })
+	ui.DynamicOn(drawingKeys.Get, func([9]bool) { a.in(w, a.drawingShortcuts) })
 	a.zoomShortcuts()
 	a.navShortcuts()
 }
@@ -406,6 +409,9 @@ func (a *application) toolbar(t *ui.Theme, k palette) {
 			if a.bar.fold < foldTheme {
 				a.themeButton(t, k)
 			}
+			if a.mobile || a.bar.fold < foldMore {
+				a.fullscreenButton(t, k)
+			}
 			a.gearButton(t, k)
 			type streamStatus struct {
 				state  int
@@ -441,7 +447,7 @@ func (a *application) toolbarLeft(t *ui.Theme, k palette) {
 	divider(k)
 	a.intervalBar(t, k)
 	divider(k)
-	ui.DynamicOn(modelValue(a, func() string { return a.set.Chart.Type }).Get, func(string) { a.chartTypeButton(t, k) })
+	ui.DynamicOn(modelValue(a, func() string { return a.chartType() }).Get, func(string) { a.chartTypeButton(t, k) })
 	divider(k)
 	if hasSessions(a.symbol) { // ETH or RTH
 		ui.DynamicOn(modelValue(a, func() bool {
@@ -604,15 +610,19 @@ func (a *application) sessionButtons(t *ui.Theme, k palette) {
 		rthTip = lang.F("常规时段：纽约时间 9:30–16:00（你这里 %s）", local(6*time.Hour+30*time.Minute))
 	}
 	opts := [2]pairOption{{"ETH", ethTip, false}, {"RTH", rthTip, true}}
-	a.pairButtons(t, k, *rth, opts, daily, lang.T("日线和周线不分时段，两种都一样"), func() {
-		if stock {
-			a.set.StocksETH = !a.set.StocksETH
-		} else {
-			a.set.FuturesRTH = !a.set.FuturesRTH
-		}
-		a.save()
-		a.reopen(hasSessions)
-	})
+	a.pairButtons(t, k, *rth, opts, daily, lang.T("日线和周线不分时段，两种都一样"), a.switchSession)
+}
+
+// switchSession switches the market's kind between its whole session and the
+// regular hours.
+func (a *application) switchSession() {
+	if market.IsUSStock(a.symbol) {
+		a.set.StocksETH = !a.set.StocksETH
+	} else {
+		a.set.FuturesRTH = !a.set.FuturesRTH
+	}
+	a.save()
+	a.reopen(hasSessions)
 }
 
 // pairOption is one of the two values pairButtons switches a setting
@@ -694,6 +704,8 @@ func (a *application) feedTip(sym string) string {
 	switch {
 	case market.IsHistory(sym):
 		return lang.T("来自本机 history 文件夹里的分钟线，不是实时行情")
+	case market.IsCanada(sym):
+		return lang.T("Yahoo Finance 行情，数据可能延迟")
 	case m.Delay > 0 && market.TwelveServes(sym):
 		return lang.F("行情来自 %s，延迟 %d 分钟：%s的免费行情都晚到，价格是交易所的真实成交。在「设置 › 数据源」填上 Twelve Data API Key 可以换成实时行情", src, mins, lateWhat(sym))
 	case m.Delay > 0:
@@ -713,6 +725,8 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, mygostyle.Col
 	switch {
 	case a.err != "" && len(a.bars) == 0:
 		text, col = lang.T("加载失败"), k.down
+	case a.stream == live && market.IsCanada(a.symbol):
+		text, col = "Yahoo Finance", k.amber
 	case a.stream == live && market.IsHistory(a.symbol):
 		text, col = lang.T("本地历史"), k.amber
 	case a.stream == live && a.feedMeta(a.symbol).Days:
@@ -819,7 +833,7 @@ func (a *application) cellBox(t *ui.Theme, k palette, i int, box ui.Element) {
 
 		box.Style(mygostyle.Overflow(mygostyle.Clip)).Children(func() {
 			a.chart(t, k)
-			a.cellFrame(k, i, hovered)
+			a.cellFrame(t, k, i, hovered)
 		})
 
 		a.syncChart()
@@ -838,9 +852,18 @@ func (a *application) chart(t *ui.Theme, k palette) {
 	cl := a.cell
 	cl.chartEl = box
 	cl.dataRevision = ui.NewSignal(uint64(0))
-	ui.Watch(box.Size().Get, func(size, _ ui.Size) {
+	cl.axisWide = modelValue(a, func() (w float32) {
+		a.on(cl, func() { w = a.fitAxis() })
+		return
+	})
+	ui.Watch(func() ui.Size {
+		size := box.Size().Get()
+		size.Width -= cl.axisWidth()
+		return size
+	}, func(plot, _ ui.Size) {
 		a.on(cl, func() {
-			a.plotW = size.Width - axisW
+			a.plotW = plot.Width
+			box.Repaint()
 			a.seekPending()
 			a.syncChart()
 		})
@@ -883,6 +906,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				_, onTime = a.timeAnchorAt(hx, hy)
 			}
 			switch {
+			case a.drag == dragNone && over && hx <= a.plotW && a.picksPoints():
 			case a.drag == dragTime || onTime:
 				cursor = mygostyle.CursorResizeEW
 			case a.drag == dragSep || a.drag == dragNone && over && len(a.bars) > 0 && a.sepAt(hy) >= 0:
@@ -923,7 +947,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			}
 			a.findCross(cl, hx, hy, over)
 			for _, other := range a.cells[:min(layoutCells(a.set.Layout), len(a.cells))] {
-				if other != cl && !a.set.Sync.Crosshair || !other.chartEl.Valid() {
+				if other != cl && (!a.set.Sync.Crosshair || other.syncGroup != cl.syncGroup) || !other.chartEl.Valid() {
 					continue
 				}
 				a.on(other, func() { other.hoveredBar.Set(a.legendBar(hx, hy, over && other == cl)) })
@@ -1063,7 +1087,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			pointerDot(p, r.X+hx, r.Y+hy, k)
 		}
 	})
-	countdownAxis = ui.Box().Key("bar-countdown").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Right(0), mygostyle.Width(axisW)).IgnoreInput(true)
+	countdownAxis = ui.Box().Key("bar-countdown").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Right(0), mygostyle.Width(cl.axisWidth)).IgnoreInput(true)
 	countdownAxis.Draw(func(p *ui.Painter, r ui.Rect) {
 		if timer.deadline == 0 {
 			return
@@ -1076,6 +1100,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		timer.paint(p, r, left)
 		p.RepaintAfter(time.Duration(left%1000+1) * time.Millisecond)
 	})
+	steps := modelValue(a, a.phoneStepRoom)
 	type chartStatus struct {
 		empty, away bool
 		message     string
@@ -1085,7 +1110,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		a.on(cl, func() {
 			switch {
 			case len(a.bars) == 0 && a.err != "":
-				overlay().Children(func() {
+				a.overlay().Children(func() {
 					ui.Text(lang.T("K 线没加载上")).Style(mygostyle.FontSize(15), mygostyle.FontWeight(600))
 					ui.Text(a.err).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.MaxWidth(520), mygostyle.TextAlign(mygostyle.Center))
 					ui.Button(lang.T("重试")).OnClick(func() {
@@ -1099,11 +1124,11 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				})
 			case len(a.bars) == 0:
 				base, _ := a.names(a.symbol)
-				overlay().Children(func() {
+				a.overlay().Children(func() {
 					ui.Text(lang.F("正在加载 %s …", base+a.after(a.symbol))).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.TextMuted))
 				})
 			case a.view.offset < -1:
-				a.latestButton(k)
+				a.latestButton(k, steps)
 			}
 		})
 	})
@@ -1150,13 +1175,19 @@ func (a *application) chart(t *ui.Theme, k palette) {
 					a.on(cl, func() { a.replayBar(t, k, w) })
 				}
 			})
+			ui.DynamicOn(modelValue(a, func() (hint string) { a.on(cl, func() { hint = a.pointHint() }); return }).Get, func(hint string) {
+				if hint != "" {
+					a.on(cl, func() { a.pointBar(k, hint) })
+				}
+			})
 			a.paperBar(t, k)
 			a.realTradingBar(t, k)
 			a.realTradingOverlay(t, k)
 		})
 	})
+	a.phoneSteps(k, steps)
 	ui.Show(modelValue(a, func() bool { return cl.older }), func() {
-		ui.Text(lang.T("正在加载更早的 K 线…")).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(14+a.edges.left), mygostyle.Bottom(timeH+10), mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted)).PassThrough(true)
+		ui.Text(lang.T("正在加载更早的 K 线…")).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(14+a.edges.left), mygostyle.Bottom(func() float32 { return timeH + 10 + steps.Get() }), mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted)).PassThrough(true)
 	})
 }
 
@@ -1177,7 +1208,7 @@ func (a *application) noticeBar(t *ui.Theme, k palette) {
 	if len(a.notices) == 0 && a.saveErr == "" {
 		return
 	}
-	ui.Column().Key("notices").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(axisW), mygostyle.Bottom(timeH+52), mygostyle.Align(mygostyle.Center), mygostyle.Gap(6)).PassThrough(true).Children(func() {
+	ui.Column().Key("notices").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(a.cell.axisWidth), mygostyle.Bottom(timeH+52+a.phoneStepRoom()), mygostyle.Align(mygostyle.Center), mygostyle.Gap(6)).PassThrough(true).Children(func() {
 		if a.saveErr != "" {
 			ui.Row().Key("save-failed").Style(mygostyle.Height(34), mygostyle.Padding(0, 14), mygostyle.Align(mygostyle.Center), mygostyle.MaxWidth(640), mygostyle.Radius(6), mygostyle.Background(k.field), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.down), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: mygostyle.RGBA(0, 0, 0, 0.25)})).Children(func() {
 				ui.Text(lang.F("设置没存上，正在重试；现在关掉会丢掉刚才的改动：%s", a.saveErr)).Style(mygostyle.FontSize(12), mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
@@ -1207,14 +1238,16 @@ func (a *application) noticeBar(t *ui.Theme, k palette) {
 	}
 }
 
-func overlay() ui.Element {
-	return ui.Column().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0), mygostyle.Right(axisW), mygostyle.Bottom(timeH), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Gap(10))
+func (a *application) overlay() ui.Element {
+	return ui.Column().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0), mygostyle.Right(a.cell.axisWidth), mygostyle.Bottom(timeH), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Gap(10))
 }
 
-// latestButton goes back to the newest bar, while that is out of sight.
-func (a *application) latestButton(k palette) {
+// latestButton goes back to the newest bar, while that is out of sight, above
+// a phone's arrows, steps high.
+func (a *application) latestButton(k palette, steps *ui.Signal[float32]) {
+	cl := a.cell
 	tip := modelValue(a, func() string { return a.tip(lang.T("回到最新"), cmdLatest) })
-	b := ui.ButtonBase().Key("latest").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(axisW+14), mygostyle.Bottom(timeH+14), mygostyle.Width(28), mygostyle.Height(28), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("回到最新")).Tooltip(tip.Get)
+	b := ui.ButtonBase().Key("latest").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(func() float32 { return cl.axisWidth() + 14 }), mygostyle.Bottom(func() float32 { return timeH + 14 + steps.Get() }), mygostyle.Width(28), mygostyle.Height(28), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("回到最新")).Tooltip(tip.Get)
 	b.Style(mygostyle.Background(k.label), mygostyle.Hover(mygostyle.Background(k.accent))).Children(func() {
 		ui.Icon(latestIcon).Style(mygostyle.Width(16), mygostyle.Height(16), mygostyle.TextColor(k.onLabel))
 	})
@@ -1240,8 +1273,9 @@ func (a *application) scaleButtons(k palette, near *ui.Signal[bool]) {
 	if st.Buttons == "never" {
 		return
 	}
+	cl := a.cell
 	var auto, log ui.Element
-	buttons := ui.Row().Key("scale-buttons").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(3), mygostyle.Bottom((timeH-20)/2), mygostyle.Width(axisW-6), mygostyle.Height(20), mygostyle.Gap(2))
+	buttons := ui.Row().Key("scale-buttons").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(3), mygostyle.Bottom((timeH-20)/2), mygostyle.Width(func() float32 { return cl.axisWidth() - 6 }), mygostyle.Height(20), mygostyle.Gap(2))
 	buttons.Children(func() {
 		auto = cornerButton(k, "自动", "价格轴跟着 K 线自动缩放", !a.scale.manual)
 		log = cornerButton(k, "对数", "对数坐标", st.Scale == "log")
@@ -1293,7 +1327,7 @@ const (
 func (a *application) zoomBar(k palette, chart ui.Element, near *ui.Signal[bool]) {
 	cl := a.cell
 	resetShortcut := modelValue(a, func() ui.KeyShortcut { return a.keyOf(cmdResetChart) })
-	left := func() float32 { return (chart.Size().Get().Width - axisW - zoomBarW) / 2 }
+	left := func() float32 { return (chart.Size().Get().Width - cl.axisWidth() - zoomBarW) / 2 }
 	var out, in, back, on, reset ui.Element
 	bar := ui.Row().Key("zoom-bar").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(left), mygostyle.Bottom(zoomBarB), mygostyle.Height(zoomChip), mygostyle.Gap(zoomGap), mygostyle.Align(mygostyle.Center)).PassThrough(true)
 	bar.Children(func() {
@@ -1421,6 +1455,7 @@ func (a *application) chartMenu(m *ui.Menu, price float64, x, y float32) {
 			a.maximize(slices.Index(a.cells, a.cell))
 		})
 	}
+	m.Item(lang.T("全屏")).ID("fullscreen").Checked(a.chartWindow.fullScreen).OnClick(a.toggleFullScreen)
 	m.Separator()
 	m.Item(lang.T("自动缩放价格")).ID("autoscale").Checked(!a.scale.manual).OnClick(func() {
 		if a.scale.manual {
@@ -1514,7 +1549,13 @@ func (a *application) chartInput(ev ui.PointerEvent) bool {
 	if picking && ev.Y < a.boxH-timeH && a.pickInput(ev) {
 		return true
 	}
-	if a.timeAnchorInput(ev) || a.paperInput(ev) || a.alertInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis) {
+	// Or a script's points: a click goes to no line under it.
+	if !onAxis && a.picksPoints() {
+		picking = true
+		if ev.Y < a.boxH-timeH && a.pointInput(ev) {
+			return true
+		}
+	} else if a.timeAnchorInput(ev) || a.paperInput(ev) || a.alertInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis) {
 		return true
 	}
 
@@ -1916,6 +1957,10 @@ func (a *application) results(t *ui.Theme, k palette) {
 	}
 	f := a.filter(q)
 	groups := a.searchGroups(f)
+	var historyErrors []historySearchError
+	if (f.kind == "" || f.kind == "futures") && (f.exchange == "" || f.exchange == "HIST") {
+		historyErrors = a.foundFor(q).historyErrors
+	}
 	mt5 := f.exchange == "MT5" && (a.mt5Err != "" || a.mt5List == nil)
 	if mt5 {
 		a.mt5Note(t)
@@ -1938,7 +1983,7 @@ func (a *application) results(t *ui.Theme, k palette) {
 		selected = shown[a.searchIdx].Symbol
 	}
 	a.qb.selected = ui.NewSignal(selected)
-	if len(shown) == 0 {
+	if len(shown) == 0 && len(historyErrors) == 0 {
 		switch {
 		case mt5:
 		case q == "":
@@ -1955,6 +2000,9 @@ func (a *application) results(t *ui.Theme, k palette) {
 	// what it is.
 
 	ui.ScrollView().Key("results").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
+		for _, failure := range historyErrors {
+			ui.Text(lang.F("读不了 %s：%s", failure.symbol, failure.err)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.FontSize(12), mygostyle.TextColor(k.amber), mygostyle.Padding(4, 28))
+		}
 		for _, g := range groups {
 			count := min(n, len(g.hits))
 			for _, h := range shown[:count] {
@@ -2201,10 +2249,19 @@ func (a *application) priceText(sym string, p float64) string {
 
 // commaPrice is priceText with its thousands apart, as the watchlist, the
 // top bar and the market's detail read: 80,076.68.
-func (a *application) commaPrice(sym string, p float64) string { return commas(a.priceText(sym, p)) }
+func (a *application) commaPrice(sym string, p float64) string {
+	price := commas(a.priceText(sym, p))
+	if market.IsTreasury(sym) {
+		return price + "%"
+	}
+	return price
+}
 
 // signedPrice is a move in price, signed: +7.22, -214.50.
 func (a *application) signedPrice(sym string, d float64) string {
+	if market.IsTreasury(sym) {
+		return lang.Signed(fmt.Sprintf("%+.0f bp", d*100))
+	}
 	if d < 0 {
 		return lang.Signed("-" + a.commaPrice(sym, -d))
 	}

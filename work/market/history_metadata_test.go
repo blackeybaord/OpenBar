@@ -124,7 +124,7 @@ func TestHistoryMetadataValidation(t *testing.T) {
 	sym := "HIST:NIFTY"
 	path := filepath.Join(dir, "NIFTY", "instrument.json")
 	valid := `{"version":1,"timezone":"Asia/Kolkata","session_open":"09:15","session_close":"15:30","currency":"INR","tick":0.05}`
-	for _, data := range []string{"{", valid + "{}", strings.Replace(valid, "Kolkata", "Bogus", 1), strings.Replace(valid, "09:15", "19:15", 1), strings.Replace(valid, "0.05", "0", 1), strings.Replace(valid, "version", "typo", 1), strings.Replace(valid, "INR", "inr", 1)} {
+	for _, data := range []string{"{", valid + "{}", strings.Replace(valid, "Kolkata", "Bogus", 1), strings.Replace(valid, "09:15", "19:15", 1), strings.Replace(valid, "0.05", "0", 1), strings.Replace(valid, "0.05", "-0.05", 1), strings.Replace(valid, "0.05", "NaN", 1), strings.Replace(valid, "0.05", "Infinity", 1), strings.Replace(valid, "0.05", "1e999", 1), strings.Replace(valid, "version", "typo", 1), strings.Replace(valid, "INR", "inr", 1)} {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -135,6 +135,40 @@ func TestHistoryMetadataValidation(t *testing.T) {
 	historyMetadata(t, dir, "NIFTY", "Asia/Kolkata", "09:30", "15:30")
 	if _, err := h.Klines(t.Context(), sym, "1h", 0, 10); err == nil || !strings.Contains(err.Error(), "outside configured session") {
 		t.Fatalf("out of session: %v", err)
+	}
+}
+
+func TestHistoryMarketsMetadataErrors(t *testing.T) {
+	dir := t.TempDir()
+	for _, code := range []string{"GOOD", "LEGACY", "BAD", "EMPTY", ".hidden"} {
+		path := filepath.Join(dir, code)
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if code != "EMPTY" {
+			if err := os.WriteFile(filepath.Join(path, "2026-12.csv"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if code != "GOOD" && code != "LEGACY" {
+			if err := os.WriteFile(filepath.Join(path, "instrument.json"), []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	historyMetadata(t, dir, "GOOD", "Asia/Kolkata", "09:15", "15:30")
+	h := History{dir}
+	markets, failures := h.Markets()
+	if len(markets) != 2 || markets[0].ID != "HIST:GOOD" || markets[0].Currency != "INR" || markets[1].ID != "HIST:LEGACY" {
+		t.Fatalf("valid metadata and default legacy market: %+v", markets)
+	}
+	if err := failures["HIST:BAD"]; len(failures) != 1 || err == nil || !strings.Contains(err.Error(), "instrument.json") {
+		t.Fatalf("expected only metadata failure for candidate market BAD: %v", failures)
+	}
+	historyMetadata(t, dir, "BAD", "Asia/Kolkata", "09:15", "15:30")
+	markets, failures = h.Markets()
+	if len(markets) != 3 || markets[0].ID != "HIST:BAD" || len(failures) != 0 {
+		t.Fatalf("corrected metadata remains hidden: %+v errors=%v", markets, failures)
 	}
 }
 

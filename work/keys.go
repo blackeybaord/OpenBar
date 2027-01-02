@@ -248,6 +248,7 @@ var (
 	keyTypeIv     = fixedKey{name: "输入数字切换周期", keys: keyRange(0, ui.Key1, ui.Key9), span: true}
 	keyUnwatch    = fixedKey{name: "将当前品种移出自选", keys: []ui.KeyShortcut{chord(0, ui.KeyDelete), chord(0, ui.KeyBackspace)}}
 	keyDrawEsc    = fixedKey{name: "放下工具、取消选中", keys: []ui.KeyShortcut{chord(0, ui.KeyEscape)}}
+	keyPointsEnd  = fixedKey{name: "取消选点", keys: []ui.KeyShortcut{chord(0, ui.KeyEscape)}}
 	keyEndPath    = fixedKey{name: "结束路径", keys: []ui.KeyShortcut{chord(0, ui.KeyEnter)}}
 	keyDelete     = fixedKey{name: "删除画线", keys: []ui.KeyShortcut{chord(0, ui.KeyDelete), chord(0, ui.KeyBackspace)}}
 	keyUndo       = fixedKey{name: "撤销画线", keys: []ui.KeyShortcut{chord(ui.Cmd, ui.KeyZ)}}
@@ -272,7 +273,7 @@ type fixedGroup struct {
 var fixedKeys []fixedGroup
 
 func init() {
-	window := []fixedKey{keyZoomIn, keyZoomOut, keyZoomReset, keyShowTab, keyPrevTab, keyNextTab}
+	window := append([]fixedKey{fullScreenKey}, keyZoomIn, keyZoomOut, keyZoomReset, keyShowTab, keyPrevTab, keyNextTab)
 	if runtime.GOOS == "darwin" {
 		// The menu shows redo as the Mac writes it.
 		keyRedo.keys[0], keyRedo.keys[1] = keyRedo.keys[1], keyRedo.keys[0]
@@ -281,7 +282,7 @@ func init() {
 	fixedKeys = []fixedGroup{
 		{"窗口", window},
 		{"自选列表", []fixedKey{keyNextSymbol, keyPrevSymbol, keyPickNext, keyPickPrev, keyTypeSearch, keyTypeIv, keyUnwatch}},
-		{"画线", []fixedKey{keyDrawEsc, keyEndPath, keyDelete, keyUndo, keyRedo, keyCopy, keyPaste}},
+		{"画线", []fixedKey{keyDrawEsc, keyPointsEnd, keyEndPath, keyDelete, keyUndo, keyRedo, keyCopy, keyPaste}},
 		{"回放", []fixedKey{keyReplayStep, keyReplayBack, keyPickCancel}},
 		{"分时图", []fixedKey{keyDayBefore, keyDayAfter}},
 	}

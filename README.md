@@ -6,7 +6,7 @@
 
 **The Best Open-Source Native TradingView Alternative for Desktop Charting (Windows, macOS &amp; Linux)**
 
-**English** · [简体中文](README.zh-CN.md) · [Website](https://margbug01.github.io/OpenBar/) · [中文官网](https://margbug01.github.io/OpenBar/zh.html) · [Download Latest](https://github.com/margbug01/OpenBar/releases/latest) · [Changelog](CHANGELOG.md)
+**English** · [简体中文](README.zh-CN.md) · [Tiếng Việt](README.vi.md) · [Website](https://margbug01.github.io/OpenBar/) · [中文官网](https://margbug01.github.io/OpenBar/zh.html) · [Download Latest](https://github.com/margbug01/OpenBar/releases/latest) · [Changelog](CHANGELOG.md)
 
 [![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-23272e?style=flat-square&logo=windows&logoColor=white)](https://github.com/margbug01/OpenBar/releases/latest)
 [![macOS 13+ Apple Silicon and Intel](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon%20%7C%20Intel-23272e?style=flat-square&logo=apple&logoColor=white)](https://github.com/margbug01/OpenBar/releases/latest)
@@ -62,6 +62,8 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 | **China Futures** | `SHFE:au`, `DCE:i`, `CZCE:SA`, `CFFEX:IF`, `INE:sc`, `GFEX:si`; months like `SHFE:au2606` | Shinnytech market data (TqSdk's DIFF) | Real time, 77 products of all six exchanges with their night sessions; needs a free Shinnytech (快期) account, entered in Settings › Data source; with it, 5s / 15s / 30s second bars too |
 | **Forex (24 pairs)** | `FX:EURUSD`, `FX:USDJPY`, `FX:USDCNH`, `FX:USDRON` | Yahoo Finance (majors, crosses, CNH/CNY/HKD, and USD/EUR/GBP/CHF/CAD/JPY against RON) | London midnight day boundary, daily bars built from hourly feed (730 days), no volume bars |
 | **US Stocks & ETFs** | `US:NVDA`, `US:AAPL`, `US:QQQ` | Local Nasdaq symbol list + Yahoo Finance | Intraday market quotes, instant local search, public company icons |
+| **US Treasury yields** | `FRED:DGS10`, `US10Y` | [FRED](https://fred.stlouisfed.org/), the St. Louis Fed’s public data | 11 maturities from 1 month to 30 years. Daily observations in percent, shown as a line. Longer periods use the last available yield. |
+| **Canadian Stocks & ETFs** | `TSX:RY`, `TSX:VFV`, `TSX:HHL.B`, `NEO:IBIT` | Yahoo Finance | Toronto Stock Exchange (`TSX:` ↔ `.TO`) and Cboe Canada (`NEO:` ↔ `.NE`), regular session 9:30–16:00 Toronto time. A share-class dot becomes a dash in the Yahoo ticker (`HHL.B` ↔ `HHL-B.TO`); CAD and USD listings stay distinct. Search by name, venue-qualified ID or Yahoo ticker; quotes may be delayed and historical OHLC follows Yahoo’s dividend adjustment. `NEO:IBIT.U` is excluded while Yahoo reports the wrong currency for that USD unit. Bars with inconsistent OHLC values are skipped. |
 | **China A-Shares & Indices** | `SSE:600795`, `SSE:000001`, `SZSE:399006` | **Auto / Eastmoney / Tencent / TDX** | Source in Settings › Data source; adjustment on the chart toolbar. Daily and longer stock candles default to forward adjustment; TDX is unadjusted |
 | **Taiwan Stocks & TAIEX** | `TWSE:2330`, `TPEX:6488`, `TWSE:0050`, `TWSE:TAIEX` | TWSE and TPEx quote site + Yahoo Finance | About 2,400 listed and OTC shares and ETFs, found by code or by name in traditional or simplified Chinese. Prices and the newest bars are the exchanges', every 5 seconds while they trade. History is Yahoo's: a minute chart just opened lacks about the last 20 minutes until Yahoo has them. Volumes are in shares, without odd lots; no warrants. The quote site has no published API and may change |
 | **Hong Kong Equities** | `HKEX:00700`, `HKEX:HSI`, `HKEX:HSTECH` | **Eastmoney primary + automatic Tencent failover** | Forward-adjusted prices aligned to HKEX trading sessions |
@@ -171,7 +173,7 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## OpenBar vs. TradingView Desktop
 
-| Criterion | OpenBar (v0.20.18) | TradingView Desktop (Free tier) |
+| Criterion | OpenBar (v0.20.19) | TradingView Desktop (Free tier) |
 |---|---|---|
 | **Runtime & package size** | Native Go + MyGo binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP) | Electron / Chromium wrapper with larger footprint |
 | **Account & pricing** | MIT open-source, free, no login or API key for charting, no ads | Account required; paid plans unlock core charting limits |
@@ -203,14 +205,14 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## Download & Quick Start
 
-Download `v0.20.18` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
+Download `v0.20.19` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
 
-- **macOS 13+**: Download `OpenBar-v0.20.18-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.18-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
-- **Android 8+ (64-bit, beta)**: Download `OpenBar-v0.20.18-android-arm64.apk` and install it. Versions after 0.20.18 update under **Settings › About**: OpenBar downloads the new APK, checks its SHA-256 and opens the system's installer (Android asks once to let OpenBar install apps). Update 0.20.18 and older by installing the new version over it. Your settings and data stay either way.
-- **iPhone / iPad (iOS 17+, beta)**: `OpenBar-v0.20.18-ios-unsigned.ipa` is not signed, so it does not install by itself: sign and install it with your own Apple account through a tool such as AltStore or Sideloadly. A free account's signature lasts 7 days, then it has to be signed again. It does not update itself.
-- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.18-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
-- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.18-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.18-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
-- **Language & self-updates**: Follows OS locale automatically (English, Simplified or Traditional Chinese; switchable under **Settings › Appearance › Language**, which also has Spanish and right-to-left Arabic in beta: what is not translated yet shows in English). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
+- **macOS 13+**: Download `OpenBar-v0.20.19-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.19-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
+- **Android 8+ (64-bit, beta)**: Download `OpenBar-v0.20.19-android-arm64.apk` and install it. Versions after 0.20.19 update under **Settings › About**: OpenBar downloads the new APK, checks its SHA-256 and opens the system's installer (Android asks once to let OpenBar install apps). Update 0.20.19 and older by installing the new version over it. Your settings and data stay either way.
+- **iPhone / iPad (iOS 17+, beta)**: `OpenBar-v0.20.19-ios-unsigned.ipa` is not signed, so it does not install by itself: sign and install it with your own Apple account through a tool such as AltStore or Sideloadly. A free account's signature lasts 7 days, then it has to be signed again. It does not update itself.
+- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.19-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
+- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.19-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.19-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
+- **Language & self-updates**: Follows OS locale automatically (English, Simplified or Traditional Chinese, Vietnamese; switchable under **Settings › Appearance › Language**, which also has Spanish and right-to-left Arabic in beta: what is not translated yet shows in English). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### MetaTrader 5
 

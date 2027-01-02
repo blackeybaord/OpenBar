@@ -501,8 +501,8 @@ func TestParseSpark(t *testing.T) {
 	}
 }
 
-// The search keeps stocks and ETFs listed in New York, not the same company
-// elsewhere, its futures or tokens.
+// The search keeps equities and ETFs from supported venues as distinct
+// listings, not futures or tokens.
 func TestParseSearch(t *testing.T) {
 	body := []byte(`{"quotes":[
 		{"symbol":"AAPL","quoteType":"EQUITY","exchange":"NMS","shortname":"Apple Inc.","longname":"Apple Inc."},
@@ -520,7 +520,7 @@ func TestParseSearch(t *testing.T) {
 	for _, in := range got {
 		ids = append(ids, in.ID)
 	}
-	if want := []string{"US:AAPL", "US:BRK-B", "US:QQQ"}; !slices.Equal(ids, want) || got[0].Name != "Apple Inc." || got[1].Ticker != "BRK-B" {
+	if want := []string{"US:AAPL", "TSX:AAPL", "US:BRK-B", "US:QQQ"}; !slices.Equal(ids, want) || got[0].Name != "Apple Inc." || got[1].Ticker != "AAPL.TO" || got[2].Ticker != "BRK-B" {
 		t.Fatalf("got %+v", got)
 	}
 }

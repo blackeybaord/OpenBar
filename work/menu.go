@@ -66,7 +66,7 @@ func (a *application) setMenu() {
 			{Label: lang.T("缩小"), Accelerator: keyZoomOut.keys[0].Accelerator(), Click: zoom(-1)},
 			{Label: lang.T("实际大小"), Accelerator: keyZoomReset.keys[0].Accelerator(), Click: zoom(0)},
 			mygo.Separator(),
-			{Role: mygo.RoleToggleFullScreen, Label: lang.T("进入全屏幕")},
+			{Role: mygo.RoleToggleFullScreen, Label: lang.T(fullScreenMenuLabel(a.mainWindow().fullScreen)), Accelerator: fullScreenKey.keys[0].Accelerator()},
 		}},
 		{Label: lang.T("窗口"), Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleMinimize, Label: lang.T("最小化")},

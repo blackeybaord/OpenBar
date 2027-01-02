@@ -114,6 +114,8 @@ func (a *application) searchQuery() string {
 // clearSearch empties the search, as picking a market or the box's ✕ does,
 // the symbol search's filters kept.
 func (a *application) clearSearch() {
+	a.found.done = false
+	a.searchHistory = nil
 	a.searchIdx, a.searchReveal = 0, false
 	a.searchShown = searchFilter{}
 	a.visibleSearchHits = a.visibleSearchHits[:0]
@@ -238,19 +240,55 @@ func (c *searchClient) changed() {
 	c.publishSearch()
 }
 
-func (c *searchClient) editRange(replace bool, from, to int) (int, int) {
-	b := &c.qb
-	b.sync(c.query)
-	if !replace {
-		return b.sel()
-	}
-	n := utf8.RuneCountInString(c.query)
-	return max(0, min(from, to, n)), max(0, min(max(from, to), n))
+// The input method's text is the box's as shown, what it composes in it.
+
+func (c *searchClient) TextForRange(r ui.TextInputRange) (string, ui.TextInputRange) {
+	text, _, _, _ := c.qb.shown(c.query)
+	from, to := ui.UTF16ByteOffset(text, r.Start), ui.UTF16ByteOffset(text, r.End)
+	return text[from:to], ui.TextInputRange{Start: ui.UTF16Len(text[:from]), End: ui.UTF16Len(text[:to])}
 }
 
-func (c *searchClient) InsertText(s string, replace bool, from, to int) {
+// runes and units convert a range of the text shown between the input
+// method's UTF-16 units and the box's runes.
+func (c *searchClient) runes(r ui.TextInputRange) (from, to int) {
+	text, _, _, _ := c.qb.shown(c.query)
+	rune := func(unit int) int { return utf8.RuneCountInString(text[:ui.UTF16ByteOffset(text, unit)]) }
+	return rune(r.Start), rune(r.End)
+}
+
+func (c *searchClient) units(from, to int) ui.TextInputRange {
+	text, _, _, _ := c.qb.shown(c.query)
+	r := []rune(text)
+	return ui.TextInputRange{Start: ui.UTF16Len(string(r[:from])), End: ui.UTF16Len(string(r[:to]))}
+}
+
+func (c *searchClient) Selection() ui.TextInputSelection {
 	b := &c.qb
-	lo, hi := c.editRange(replace, from, to)
+	b.sync(c.query)
+	if b.compose != "" {
+		_, caret, _, _ := b.shown(c.query)
+		return ui.TextInputSelection{Range: c.units(caret, caret)}
+	}
+	lo, hi := b.sel()
+	return ui.TextInputSelection{Range: c.units(lo, hi), Reversed: b.caret < b.anchor}
+}
+
+func (c *searchClient) MarkedRange() (ui.TextInputRange, bool) {
+	b := &c.qb
+	if b.compose == "" {
+		return ui.TextInputRange{}, false
+	}
+	return c.units(b.caret, b.caret+utf8.RuneCountInString(b.compose)), true
+}
+
+func (c *searchClient) ReplaceText(r *ui.TextInputRange, s string) {
+	b := &c.qb
+	b.sync(c.query)
+	lo, hi := b.sel()
+	if r != nil {
+		lo, hi = c.runes(*r)
+		c.UnmarkText()
+	}
 	b.compose, b.composeCaret = "", 0
 	seed := b.seed
 	b.seed = ""
@@ -259,26 +297,60 @@ func (c *searchClient) InsertText(s string, replace bool, from, to int) {
 		return
 	}
 	// Windows sends Enter, Tab and Backspace as characters after their keys.
-	if strings.TrimFunc(s, unicode.IsControl) != "" || replace && s == "" {
+	if strings.TrimFunc(s, unicode.IsControl) != "" || r != nil && s == "" {
 		b.editAt(&c.query, lo, hi, s, "type")
 	}
 	c.changed()
 }
 
-func (c *searchClient) Compose(s string, caret int, replace bool, from, to int) {
+func (c *searchClient) SetMarkedText(r *ui.TextInputRange, s string, selected ui.TextInputRange) {
 	b := &c.qb
-	lo, hi := c.editRange(replace, from, to)
-	if replace || s != "" && b.compose == "" {
+	b.sync(c.query)
+	if r != nil || s != "" && b.compose == "" {
+		lo, hi := b.sel()
+		if r != nil {
+			lo, hi = c.runes(*r)
+			c.UnmarkText()
+		}
 		b.editAt(&c.query, lo, hi, "", "type")
 		b.caret, b.anchor = lo, lo
 	}
-	b.compose, b.composeCaret = s, max(0, min(caret, utf8.RuneCountInString(s)))
+	b.compose, b.composeCaret = s, utf8.RuneCountInString(s[:ui.UTF16ByteOffset(s, selected.End)])
 	c.changed()
 }
 
-func (c *searchClient) EndComposition() {
-	c.qb.compose, c.qb.composeCaret = "", 0
+// UnmarkText keeps what is composed as the query's, the caret where it was.
+func (c *searchClient) UnmarkText() {
+	b := &c.qb
+	if s := b.compose; s != "" {
+		_, caret, _, _ := b.shown(c.query)
+		b.compose, b.composeCaret = "", 0
+		b.edit(&c.query, s, "type")
+		b.caret, b.anchor = caret, caret
+	}
 	c.changed()
+}
+
+// SetTextSelection moves the caret, as a phone's keyboard does.
+func (c *searchClient) SetTextSelection(r ui.TextInputRange) {
+	from, to := c.runes(r)
+	c.UnmarkText()
+	c.qb.anchor, c.qb.caret = from, to
+	c.changed()
+}
+
+func (c *searchClient) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextInputRange, bool) {
+	size := c.el.Bounds()
+	box, _, _ := c.layout(ui.Rect{W: size.W, H: size.H})
+	from, to := c.runes(r)
+	box.X = c.qb.xs[from] - c.qb.scroll
+	box.W = max(1, c.qb.xs[to]-c.qb.xs[from])
+	return box, c.units(from, to), true
+}
+
+func (c *searchClient) IndexForPoint(p ui.Point) (int, bool) {
+	i := c.qb.indexAt(p.X)
+	return c.units(i, i).Start, true
 }
 
 func (c *searchClient) pointer(ev ui.PointerEvent) {
@@ -560,19 +632,13 @@ func (c *searchClient) layout(r ui.Rect) (caretBox ui.Rect, lo, hi int) {
 	return ui.Rect{X: r.X + cx - b.scroll, Y: r.Y + (r.H-lineH)/2, W: 1, H: lineH}, lo, hi
 }
 
-func (c *searchClient) TextInputState() ui.TextInputState {
-	caret, _, _ := c.layout(c.el.Bounds())
-	lo, hi := c.qb.sel()
-	return ui.TextInputState{Caret: caret, Text: c.query, Start: lo, End: hi}
-}
-
 func (a *application) searchField(t *ui.Theme, k palette, font ui.Font) ui.Element {
 	b := &a.qb
 	b.sync(a.query)
 	el := ui.Box().Key("query").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(mygostyle.Fill), mygostyle.Cursor(mygostyle.CursorText)).FocusRing(false).
 		Role(ui.RoleTextField).Label(lang.T("搜索交易对、期货、美股"))
 	client := &searchClient{application: a, el: el, clipboard: ui.Current().Clipboard(), font: font, metrics: font.Metrics()}
-	el.TextClient(client).OnKey(client.searchKey).OnPointer(client.pointer).OnFocus(func(focused bool) {
+	el.TextInputClient(client).OnKey(client.searchKey).OnPointer(client.pointer).OnFocus(func(focused bool) {
 		b.focused = focused
 		if !focused {
 			b.dragging = false
@@ -582,7 +648,8 @@ func (a *application) searchField(t *ui.Theme, k palette, font ui.Font) ui.Eleme
 	ui.OnCleanup(func() {
 		b.focused, b.dragging = false, false
 		if b.compose != "" {
-			client.EndComposition()
+			b.compose, b.composeCaret = "", 0
+			a.publishSearch()
 		}
 	})
 	state := a.searchState()

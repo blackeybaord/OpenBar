@@ -33,6 +33,7 @@ type chartWindow struct {
 	splitHeld string // the line between charts being dragged
 
 	bar          barFit  // how much the top bar folds to fit
+	fullScreen   bool    // the window is full screen; on a phone or tablet, the system bars are hidden
 	area         ui.Rect // the charts' area in the window, as the last frame had it
 	onCharts     bool    // the pointer is over the charts, no dialog on top of them
 	chartContext *ui.Context
@@ -54,6 +55,10 @@ type osWindow interface {
 	Focus()
 	Destroy()
 	SetTitle(string)
+	SetFullScreen(bool)
+	IsFullScreen() bool
+	OnEnterFullScreen(func()) func()
+	OnLeaveFullScreen(func()) func()
 }
 
 // osWindowOptions are a window to open: its content, and what to do as it
@@ -319,6 +324,7 @@ func (a *application) showWindow(w *chartWindow) {
 		mayClose: func() bool { return a.quitting || a.front != w || !a.modalOpen() },
 		closed:   func() { a.windowClosed(w) },
 	})
+	a.watchFullScreen(w)
 }
 
 func (a *application) windowTitle(w *chartWindow) string {
@@ -546,7 +552,7 @@ func (a *application) renderPanel(p *panelWindow) {
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
 				if p.kind == "price" {
 					ui.Shortcut(0, ui.KeyEscape, func() { a.post(p.os.Destroy) })
-					a.priceScreen(k)
+					a.priceScreen(t, k)
 					return
 				}
 				if p.kind == "screener" {

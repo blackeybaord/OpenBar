@@ -53,11 +53,39 @@ func TestLoadSettingsKeepsNewDefaults(t *testing.T) {
 	some := filepath.Join(dir, "some.json")
 	os.WriteFile(some, []byte(`{"Chart":{"Type":"line","Up":"#ff0000","TextSize":99,"Volume":false}}`), 0o644)
 	s := loadSettings(some)
-	if s.Chart.Type != "line" || s.Chart.Up.or(mygostyle.Color{}) != mygostyle.Hex("#ff0000") || s.Chart.Volume || !s.Chart.Body || s.Chart.TextSize != defaultStyle().TextSize {
+	if s.Charts[0].Type != "line" || s.Chart.Up.or(mygostyle.Color{}) != mygostyle.Hex("#ff0000") || s.Chart.Volume || !s.Chart.Body || s.Chart.TextSize != defaultStyle().TextSize {
 		t.Fatalf("partial file: %+v", s.Chart)
 	}
 	if s.AutoTrade.SignalMessage != defaultSignalMessage {
 		t.Fatalf("old file missing signal message default: %q", s.AutoTrade.SignalMessage)
+	}
+}
+
+// A settings file from when the chart type was shared carries it to every
+// chart of every tab, window and saved workspace, not just the shown screens.
+// Fields a chart already has of its own are kept.
+func TestLegacyChartTypeCarriedToEveryChart(t *testing.T) {
+	data := []byte(`{
+		"Chart":{"Type":"renko","RenkoBox":25,"RenkoWicks":true},
+		"Charts":[{"Symbol":"BTCUSDT"},{"Symbol":"ETHUSDT"}],
+		"Tabs":[
+			{"ID":1,"Charts":[{"Symbol":"BTCUSDT"},{"Symbol":"ETHUSDT"}]},
+			{"ID":2,"Layout":"2v","Charts":[{"Symbol":"BNBUSDT"},{"Symbol":"XRPUSDT"}]}
+		],
+		"Windows":[{"Key":"w1","Charts":[{"Symbol":"SOLUSDT"}]}],
+		"Workspaces":[{"Name":"two panes","Layout":"2v","Charts":[
+			{"Symbol":"BTCUSDT"},
+			{"Symbol":"ETHUSDT","RenkoBox":9}
+		]}]
+	}`)
+	s := parseSettings(data)
+	for _, c := range []chartSettings{s.Charts[0], s.Tabs[1].Charts[1], s.Windows[0].Charts[0], s.Workspaces[0].Charts[0]} {
+		if c.barStyle != (barStyle{"renko", 25, true}) {
+			t.Fatalf("%s: %+v", c.Symbol, c.barStyle)
+		}
+	}
+	if got := s.Workspaces[0].Charts[1].barStyle; got != (barStyle{"renko", 9, true}) {
+		t.Fatalf("custom brick size lost: %+v", got)
 	}
 }
 
@@ -124,8 +152,15 @@ func TestQuickThemeToggle(t *testing.T) {
 		tt.Frame()
 		b := findBounds(t, tt, "切换到浅色主题")
 		gear := findBounds(t, tt, "图表设置")
-		if b.W != 32 || b.H != 32 || b.X+b.W != gear.X || gear.X+gear.W > width {
-			t.Fatalf("theme button %+v is not beside Settings %+v at width %v", b, gear, width)
+		rightOfTheme := b.X + b.W
+		if r, ok := tt.Find(lang.T("全屏")); ok {
+			if r.X != rightOfTheme || r.W != 32 || r.H != 32 {
+				t.Fatalf("fullscreen button %+v is not between theme and Settings at width %v", r, width)
+			}
+			rightOfTheme = r.X + r.W
+		}
+		if b.W != 32 || b.H != 32 || rightOfTheme != gear.X || gear.X+gear.W > width {
+			t.Fatalf("theme/fullscreen group %+v is not beside Settings %+v at width %v", b, gear, width)
 		}
 	}
 	click(t, tt, "切换到浅色主题")
@@ -232,8 +267,12 @@ func TestQuickThemeToggleCompactToolbar(t *testing.T) {
 	label = lang.T("切换到深色主题")
 	b := findBounds(t, tt, label)
 	g := findBounds(t, tt, lang.T("图表设置"))
-	if b.W != 32 || b.X+b.W != g.X {
-		t.Fatalf("the theme icon did not return beside Settings: %+v, %+v", b, g)
+	rightOfTheme := b.X + b.W
+	if r, ok := tt.Find(lang.T("全屏")); ok {
+		rightOfTheme = r.X + r.W
+	}
+	if b.W != 32 || rightOfTheme != g.X {
+		t.Fatalf("the theme/fullscreen icons did not return beside Settings: %+v, %+v", b, g)
 	}
 	click(t, tt, label)
 	if a.dialog || a.set.Chart.Theme != "dark" || applied != "dark" || loadSettings(a.file).Chart.Theme != "dark" {
@@ -285,7 +324,8 @@ func TestBlackTheme(t *testing.T) {
 // 恢复默认 puts every setting back but the theme.
 func TestSettingsReset(t *testing.T) {
 	a := testApp()
-	a.set.Chart.Type, a.set.Chart.Theme, a.set.Chart.Up = "bars", "light", hexColor(mygostyle.Hex("#123456"))
+	a.cell.barType = "bars"
+	a.set.Chart.Theme, a.set.Chart.Up = "light", hexColor(mygostyle.Hex("#123456"))
 	tt := newTester(a, true)
 	openSettings(t, tt, "K线")
 	click(t, tt, "恢复默认")
@@ -535,7 +575,7 @@ func TestStyleShots(t *testing.T) {
 	}
 	for _, typ := range chartTypes {
 		a := testApp()
-		a.set.Chart.Type = typ.key
+		a.cell.barType = typ.key
 		a.view.spacing = 12
 		tt := newTester(a, true)
 		shot(t, tt, "type-"+typ.label)

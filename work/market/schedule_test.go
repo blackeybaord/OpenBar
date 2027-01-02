@@ -236,3 +236,28 @@ func TestScheduleRoundTripAndPerformance(t *testing.T) {
 		}
 	}
 }
+
+// Starts is where the chart's separators go: where each market's own hours,
+// weeks and months open.
+func TestInstrumentStarts(t *testing.T) {
+	const at = "2006-01-02 15:04"
+	sh, ny := mustLoc(t, "Asia/Shanghai"), mustLoc(t, "America/New_York")
+	for _, c := range []struct {
+		id, iv    string
+		loc       *time.Location
+		bar, want string
+	}{
+		{"SSE:600519", "1h", sh, "2026-12-29 13:30", "2026-12-29 13:00"}, // after lunch
+		{"SHFE:au", "4h", sh, "2026-12-25 22:00", "2026-12-25 20:00"},
+		{"SHFE:au", "1w", sh, "2026-12-25 22:00", "2026-12-25 21:00"}, // Friday's night is next week's
+		{"SHFE:au", "1w", sh, "2026-12-25 14:00", "2026-12-18 21:00"},
+		{"CME:NQ", "1w", ny, "2026-12-30 10:00", "2026-12-27 18:00"},
+		{"US:AAPL", "1M", ny, "2026-12-30 10:00", "2026-12-01 09:30"},
+	} {
+		in, _ := InstrumentOf(c.id)
+		iv, _ := ParseInterval(c.iv)
+		if got := in.Starts(iv, false, false)(ts(c.loc, at, c.bar)); got != ts(c.loc, at, c.want) {
+			t.Errorf("%s: the %s bar holding %s opens at %s, want %s", c.id, c.iv, c.bar, time.UnixMilli(got).In(c.loc).Format(at), c.want)
+		}
+	}
+}

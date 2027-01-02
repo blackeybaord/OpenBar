@@ -16,7 +16,7 @@ func TestWickIsAPointWide(t *testing.T) {
 		for _, scale := range []float32{1, 2, 3} {
 			t.Run(fmt.Sprintf("%q %gx", typ, scale), func(t *testing.T) {
 				a := testApp()
-				a.set.Chart.Type, a.set.Chart.Volume = typ, false
+				a.cell.barType, a.set.Chart.Volume = typ, false
 				a.set.Chart.Title, a.set.Chart.Values, a.set.Chart.Change = false, false, false
 				a.bars = make([]market.Bar, 120)
 				for i := range a.bars {

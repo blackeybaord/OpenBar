@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -46,6 +47,37 @@ func TestLegendInputVisibilityOverrides(t *testing.T) {
 				t.Fatalf("input visible = %v, want %v; texts=%v", got, tc.want, tt.Texts())
 			}
 		})
+	}
+}
+
+// The legend's right-click menu shows or hides the inputs and the values of
+// every indicator, those set on their own too (#390).
+func TestLegendMenuSetsEveryIndicator(t *testing.T) {
+	a := withIndicators("ma", "rsi")
+	a.indicators[0].LegendInputs, a.indicators[0].NoStatusValues = "show", true
+	tt := newTester(a, true)
+	choose := func(row, item string) {
+		t.Helper()
+		if err := tt.RightClick(row); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.ChooseMenuItem(item); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	choose("RSI 14", "指标输入")
+	if tt.HasText("MA 5") || tt.HasText("RSI 14") {
+		t.Fatalf("inputs still shown: %v", tt.Texts())
+	}
+	choose("RSI", "指标输入")
+	if !tt.HasText("MA 5") || !tt.HasText("RSI 14") {
+		t.Fatalf("inputs still hidden: %v", tt.Texts())
+	}
+	choose("RSI 14", "指标数值")
+	choose("RSI 14", "指标数值")
+	if !a.set.Chart.IndLegendValues || a.indicators[0].NoStatusValues {
+		t.Fatal("指标数值 left an indicator's values hidden")
 	}
 }
 
@@ -1015,7 +1047,7 @@ plot(close, "Dots", color=#ff0000, style=plot.style_circles)
 	click(t, tt, lang.T("虚线"))
 	click(t, tt, lang.T("确认"))
 	ind = findInd(a, "pine:flat")
-	if !slices.Equal(ind.Styles, []int{lineDashed, lineSolid}) {
+	if !slices.Equal(ind.Styles, []int{lineDashed, lineAsScript}) {
 		t.Fatalf("styles %v", ind.Styles)
 	}
 	dashed := gaps()
@@ -1028,10 +1060,75 @@ plot(close, "Dots", color=#ff0000, style=plot.style_circles)
 	if dotted := gaps(); dotted <= dashed {
 		t.Fatalf("dotted %d gaps, dashed %d", dotted, dashed)
 	}
-	ind.Styles = []int{lineSolid, 7}
+	ind.Styles = []int{lineAsScript, 7}
 	ind.fix()
 	if ind.Styles != nil {
-		t.Fatalf("solid or unknown styles kept: %v", ind.Styles)
+		t.Fatalf("unset or unknown styles kept: %v", ind.Styles)
+	}
+}
+
+// A script's linestyle and linewidth, picked by its inputs, are drawn and
+// shown in the settings, until others are set there: a solid line and the
+// script's own width too, which are kept.
+func TestScriptLineStyle(t *testing.T) {
+	a, dir := customApp(t)
+	write(t, filepath.Join(dir, "dashes.pine"), `//@version=6
+indicator("Dashes")
+pick = input.string("DASH", "Pick", options = ["SOLID", "DASH"])
+wide = input.int(2, "Width")
+plot(1, "Flat", color=#00ff00, linewidth=wide, linestyle = pick == "SOLID" ? plot.linestyle_solid : plot.linestyle_dashed)
+`)
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, true)
+	k, _ := kindOf("pine:dashes")
+	a.addIndicator(k)
+	tt := newTester(a, true)
+	defer tt.Close()
+	tt.MoveTo(testPoint(1319, 819))
+	green := func() int {
+		t.Helper()
+		a.cell.repaintData()
+		tt.Frame()
+		tt.Frame()
+		_, panes := a.layout(a.boxH - timeH)
+		r := ui.Rect{X: chartLeft(a) + a.plotW*0.2, Y: chartTop(a) + panes[0].y, W: a.plotW * 0.6, H: panes[0].h}
+		return countPixels(tt.Image(), r, func(c color.RGBA) bool { return c.G > 150 && c.R < 80 && c.B < 80 })
+	}
+	dashed := green()
+	a.openIndicator(findInd(a, "pine:dashes").ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "样式")
+	click(t, tt, lang.F("%s线型", "Flat"))
+	click(t, tt, lang.T("实线"))
+	click(t, tt, lang.T("确认"))
+	ind := findInd(a, "pine:dashes")
+	ind.fix()
+	solid := green()
+	if dashed == 0 || dashed > solid*3/4 {
+		t.Fatalf("the script's dashes cover %d pixels, the solid line set over them %d", dashed, solid)
+	}
+	ind.Styles = nil
+	ind.Params[0] = 0
+	if n := green(); n != solid {
+		t.Fatalf("the input's solid line covers %d pixels, want %d", n, solid)
+	}
+	ind.Widths, ind.WidthsSet = []float64{1}, false // a file from before WidthsSet
+	ind.fix()
+	ind.Params[1] = 4
+	if n := green(); n != 2*solid {
+		t.Fatalf("the input's 4 wide line covers %d pixels, want %d", n, 2*solid)
+	}
+	a.openIndicator(ind.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "样式")
+	click(t, tt, "线宽 2")
+	click(t, tt, lang.T("确认"))
+	ind = findInd(a, "pine:dashes")
+	ind.fix()
+	if n := green(); n != solid {
+		t.Fatalf("the line set 2 wide covers %d pixels, want %d", n, solid)
 	}
 }
 

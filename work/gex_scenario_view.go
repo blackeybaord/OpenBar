@@ -18,6 +18,13 @@ func gexAmount(v float64) string {
 	return gexMoney(v)
 }
 
+func gexScenarioTick(pct float64) string {
+	if pct == 0 {
+		return lang.Signed("0%")
+	}
+	return lang.Signed(fmt.Sprintf("%+.0f%%", pct*100))
+}
+
 func (a *application) gexScenarioTabs(t *ui.Theme, k palette) {
 	ui.Row().Key("gex-scenario-tabs").Style(s.Width(s.Fill), s.Padding(4, 10), s.Gap(5), s.NoShrink(true)).Children(func() {
 		for i, name := range []string{lang.T("行权价分布"), lang.T("Gamma 情景")} {
@@ -116,7 +123,7 @@ func drawGEXScenario(p *ui.Painter, r ui.Rect, k palette, pts []gexPoint, spot f
 	}
 	p.Line(x(spot), top, x(spot), bottom, 1, k.muted.Alpha(.6))
 	for _, pct := range []float64{-gexReach, 0, gexReach} {
-		label(p, x(spot*(1+pct)), bottom+10, span(lang.Signed(fmt.Sprintf("%+.0f%%", pct*100)), 10, k.muted, 400), alignCenter)
+		label(p, x(spot*(1+pct)), bottom+10, span(gexScenarioTick(pct), 10, k.muted, 400), alignCenter)
 	}
 	for i := 1; i < len(pts); i++ {
 		a, b := pts[i-1], pts[i]

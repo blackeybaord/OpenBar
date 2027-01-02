@@ -114,7 +114,7 @@ func (a *application) rangeFits(p rangePreset) bool {
 	}
 	end := time.UnixMilli(bars[n-1].T).In(a.set.Chart.loc())
 	from := p.start(end).UnixMilli()
-	if a.set.Chart.Type == "renko" && bars[0].T <= from {
+	if a.chartType() == "renko" && bars[0].T <= from {
 		i0 := sort.Search(n, func(i int) bool { return bars[i].T >= from })
 		if n-i0 >= 2 {
 			return true

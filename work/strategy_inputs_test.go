@@ -160,7 +160,7 @@ func TestStrategyExcelRangeIntegrity(t *testing.T) {
 				a.cutAt(300)
 			}
 			if tc.renko {
-				a.set.Chart.Type, a.set.Chart.RenkoBox = "renko", 120
+				a.cell.barType, a.cell.renkoBox = "renko", 120
 			}
 			bars, _ := a.displayBars()
 			first, end := 0, len(bars)

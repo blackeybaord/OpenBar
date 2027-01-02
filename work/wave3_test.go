@@ -267,16 +267,38 @@ func TestQuickInterval(t *testing.T) {
 	}
 }
 
-// The chart type's button shows its icon and a menu of the five types.
+// The chart type menu changes only the active pane.
 func TestChartTypeMenu(t *testing.T) {
 	a := testApp()
+	a.setLayout("2v")
+	a.setActive(1)
 	tt := newTester(a, false)
 	for _, o := range chartTypes[1:] {
 		click(t, tt, "图表类型")
 		click(t, tt, o.label)
-		if a.set.Chart.Type != o.key || a.typeMenu {
-			t.Fatalf("picked %s: type %q, menu open %v", o.label, a.set.Chart.Type, a.typeMenu)
+		if a.cells[0].barType != "" || a.cells[1].barType != o.key || a.typeMenu {
+			t.Fatalf("picked %s: type %q, menu open %v", o.label, a.cell.barType, a.typeMenu)
 		}
+	}
+	click(t, tt, "图表类型")
+	click(t, tt, "折线")
+	shot(t, tt, "split-types")
+	openSettings(t, tt, "K线")
+	click(t, tt, "恢复默认")
+	if a.barType != "" || a.current().Charts[1].Type != "line" {
+		t.Fatal("preview must leave the saved chart alone")
+	}
+	click(t, tt, "取消")
+	if a.cells[0].barType != "" || a.cells[1].barType != "line" {
+		t.Fatal("cancel changed the split charts")
+	}
+	// A tab opened from the menu while the settings show takes the type too.
+	openSettings(t, tt, "K线")
+	a.addTab(tabSettings{})
+	tt.Frame()
+	click(t, tt, "取消")
+	if a.barType != "line" {
+		t.Fatalf("the new tab's type %q", a.barType)
 	}
 }
 

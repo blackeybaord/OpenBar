@@ -338,6 +338,45 @@ func symbols(a *application) (out []string) {
 	return out
 }
 
+// Two charts of four put in the red group by their dots sync
+// their market, bars, crosshair and time with each other, and the other two
+// among themselves (#318).
+func TestSyncGroups(t *testing.T) {
+	a := layoutApp("4", [2]string{"ETHUSDT", "1h"}, [2]string{"ETHUSDT", "1h"}, [2]string{"BTCUSDT", "1h"})
+	a.set.Sync = syncSettings{Symbol: true, Interval: true, Crosshair: true, Time: true}
+	tt := newTester(a, true)
+	first := a.cells[0].bounds
+	for _, c := range []*cell{a.cells[0], a.cells[3]} {
+		dot := testPoint((c.bounds.X+c.plotW+c.bounds.X+c.bounds.W)/2, c.bounds.Y+18)
+		tt.MoveTo(dot)
+		tt.ClickAt(dot)
+		tt.Frame()
+		shot(t, tt, "group-menu")
+		click(t, tt, "红色")
+	}
+	tt.MoveTo(testPoint(first.X+200, first.Y+150))
+	tt.Frame()
+	for i, c := range a.cells {
+		a.on(c, func() {
+			if _, ok := a.syncedSlot(); ok != (i == 3) {
+				t.Errorf("chart %d follows the crosshair: %v", i, ok)
+			}
+		})
+	}
+	tt.Drag(testPoint(first.X+100, first.Y+150), testPoint(first.X+300, first.Y+150))
+	tt.Frame()
+	shot(t, tt, "groups")
+	if at := a.cells[0].view.offset; at > -5 || a.cells[3].view.offset != at || a.cells[1].view.offset != a.home() || a.cells[2].view.offset != a.home() {
+		t.Errorf("the first chart dragged to %v: the others at %v, %v and %v", at, a.cells[1].view.offset, a.cells[2].view.offset, a.cells[3].view.offset)
+	}
+	a.openSynced("XRPUSDT", "5m")
+	a.setActive(1)
+	a.openSynced("SOLUSDT", "15m")
+	if got := symbols(a); !slices.Equal(got, []string{"XRPUSDT 5m", "SOLUSDT 15m", "SOLUSDT 15m", "XRPUSDT 5m"}) {
+		t.Errorf("the charts show %v", got)
+	}
+}
+
 // The crosshair on one chart shows on the others at its time, the price
 // too on one of the same market, unless the layout does not sync it.
 func TestSyncCrosshair(t *testing.T) {

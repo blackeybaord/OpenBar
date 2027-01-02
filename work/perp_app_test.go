@@ -180,17 +180,17 @@ func TestSearchGroups(t *testing.T) {
 }
 
 // A section added since the order was kept goes after the one it follows at
-// first: the perpetuals after the coins, forex after futures, A shares after
-// US stocks, Hong Kong's, Korea's, Japan's, India's, Brazil's, the UK's,
+// first: the perpetuals after the coins, forex after futures, Canadian stocks
+// after US stocks, then A shares, Hong Kong's, Korea's, Japan's, India's, Brazil's, the UK's,
 // Europe's, Pakistan's, Russia's, Saudi Arabia's and Bangladesh's after them.
 func TestSectionOrderTakesNewSections(t *testing.T) {
 	a := testApp()
 	for _, c := range []struct{ kept, want []string }{
-		{nil, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
-		{[]string{"us", "crypto", "futures"}, []string{"us", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "perp", "futures", "fx"}},
-		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
-		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "futures", "fx"}},
-		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "us", "cn", "crypto"}},
+		{nil, []string{"crypto", "perp", "futures", "fx", "us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
+		{[]string{"us", "crypto", "futures"}, []string{"us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "perp", "futures", "fx"}},
+		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
+		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "ca", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "futures", "fx"}},
+		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "us", "ca", "cn", "crypto"}},
 	} {
 		a.set.Sections = c.kept
 		var got []string

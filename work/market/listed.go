@@ -105,6 +105,17 @@ var Indices = []Instrument{
 	dseIndex("DS30", "孟加拉 DS30 指数", "DSE 30 Index Dhaka Bangladesh"),
 	dseIndex("DSES", "孟加拉 DSES 指数", "DSE Shariah Index Dhaka Bangladesh"),
 	dseIndex("CDSET", "孟加拉 CDSET 指数", "CNI DSE Select Index Dhaka Bangladesh"),
+	treasury("DGS10", "美国10年期国债收益率", "US10Y"),
+	treasury("DGS2", "美国2年期国债收益率", "US2Y"),
+	treasury("DGS1", "美国1年期国债收益率", "US1Y"),
+	treasury("DGS3", "美国3年期国债收益率", "US3Y"),
+	treasury("DGS5", "美国5年期国债收益率", "US5Y"),
+	treasury("DGS7", "美国7年期国债收益率", "US7Y"),
+	treasury("DGS20", "美国20年期国债收益率", "US20Y"),
+	treasury("DGS30", "美国30年期国债收益率", "US30Y"),
+	treasury("DGS1MO", "美国1个月期国债收益率", "US1M"),
+	treasury("DGS3MO", "美国3个月期国债收益率", "US3M"),
+	treasury("DGS6MO", "美国6个月期国债收益率", "US6M"),
 	{ID: "BVB:BET", Code: "BET", Name: "布加勒斯特 BET 指数", Alias: "Bucharest BET Index", Pinyin: "bu jia le si te", Ticker: "^BET.RO", Tick: 0.01, Index: true,
 		HoursOnly: true, Loc: bucharest, Opens: hm(10, 0), Closes: hm(18, 0), Delay: 15 * time.Minute, Venue: "布加勒斯特证券交易所", Currency: "RON"},
 	capIndex("BTC.D", "比特币市值占比", "Bitcoin Dominance BTCD", "%"),
@@ -326,6 +337,9 @@ func listedOf(id string) (Instrument, bool) {
 		}
 		return dseStock(code), true
 	}
+	if in, ok := canadaOf(id); ok {
+		return in, true
+	}
 	return euOf(id)
 }
 
@@ -342,7 +356,7 @@ func IsEastmoney(id string) bool {
 // IsListed is whether a market is one of an exchange's, a future, a stock
 // or an index, rather than Binance's.
 func IsListed(id string) bool {
-	return IsYahoo(id) || IsEastmoney(id) || IsCnFuture(id) || IsPSX(id) || IsMOEX(id) || IsTadawul(id) || IsDSE(id) || IsCryptoCap(id) || IsHistory(id)
+	return IsYahoo(id) || IsEastmoney(id) || IsCnFuture(id) || IsPSX(id) || IsMOEX(id) || IsTadawul(id) || DaysOnly(id) || IsCryptoCap(id) || IsHistory(id)
 }
 
 // session is when a market trades on a day, from its open: the morning's and

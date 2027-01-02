@@ -63,7 +63,7 @@ func dseCode(code string) bool {
 func IsDSE(id string) bool { return strings.HasPrefix(id, "DSEBD:") }
 
 // DaysOnly is whether id's feed has no bars shorter than a day.
-func DaysOnly(id string) bool { return IsDSE(id) }
+func DaysOnly(id string) bool { return IsDSE(id) || IsTreasury(id) }
 
 // dseList is the API's endpoint=companies as code and name, a line each,
 // but its indices and AMCL(PRAN), whose code it cannot be asked for: kept here, as asking for it at every start would spend its small server's

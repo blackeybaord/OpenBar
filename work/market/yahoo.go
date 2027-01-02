@@ -199,7 +199,7 @@ func IsYahoo(id string) bool {
 			return true
 		}
 	}
-	return IsEurope(id)
+	return IsEurope(id) || IsCanada(id)
 }
 
 // InstrumentOf is the market OpenBar names id.
@@ -689,7 +689,7 @@ func (y Yahoo) chart(ctx context.Context, in Instrument, yi yahooInterval, from,
 		}
 		return nil, fmt.Errorf("yahoo %s: %w", in.Code, err)
 	}
-	c, err := parseChart(body, yi.name)
+	c, err := parseChartFor(body, yi.name, in)
 	if err != nil {
 		return nil, fmt.Errorf("yahoo %s: %w", in.Code, err)
 	}
@@ -839,6 +839,12 @@ func (y Yahoo) symbols(ctx context.Context, names ...string) ([]Symbol, error) {
 			if err != nil {
 				return nil, fmt.Errorf("yahoo %s: %w", in.Code, err)
 			}
+			if IsCanada(n) {
+				if err := checkCanadaMeta(in, m); err != nil {
+					return nil, err
+				}
+				s.Quote = cmp.Or(m.Currency, in.Currency)
+			}
 			s.Desc = cmp.Or(in.Name, m.Long, m.Short) // the VIX keeps its Chinese name
 			s.Tick = math.Pow(10, -float64(cmp.Or(m.PriceHint, 2)))
 			if (in.Loc == seoul || in.Loc == tokyo) && !in.Index { // won and yen, which Yahoo gives two decimals
@@ -854,6 +860,9 @@ type yahooMeta struct {
 	Short     string `json:"shortName"`
 	Long      string `json:"longName"`
 	PriceHint int    `json:"priceHint"`
+	Currency  string `json:"currency"`
+	Symbol    string `json:"symbol"`
+	Exchange  string `json:"exchangeName"`
 }
 
 func parseMeta(body []byte) (yahooMeta, error) {
@@ -1110,6 +1119,11 @@ func parseSearch(body []byte) ([]Instrument, error) {
 			continue
 		}
 		name := strings.TrimSpace(cmp.Or(q.Long, q.Short))
+		if in, ok := canadaSearch(q.Symbol, q.Exchange); ok {
+			in.Name = cmp.Or(in.Name, name)
+			out = append(out, in)
+			continue
+		}
 		if in, ok := euOfTicker(q.Symbol); ok { // a European share or UCITS ETF: SAP.DE is XETR:SAP
 			if in.Name == "" {
 				in.Name = name
@@ -1161,6 +1175,7 @@ type chartResponse struct {
 // A chartResult is a symbol's bars in Yahoo's chart, and in its v7 spark.
 type chartResult struct {
 	Meta struct {
+		yahooMeta
 		Timezone    string  `json:"exchangeTimezoneName"`
 		Type        string  `json:"instrumentType"` // FUTURE for the CME's
 		Granularity string  `json:"dataGranularity"`
@@ -1221,6 +1236,10 @@ func granularity(name string) int64 {
 }
 
 func parseChart(body []byte, interval string) (Chart, error) {
+	return parseChartFor(body, interval, Instrument{})
+}
+
+func parseChartFor(body []byte, interval string, in Instrument) (Chart, error) {
 	var r chartResponse
 	if err := json.Unmarshal(body, &r); err != nil {
 		return Chart{}, err
@@ -1232,6 +1251,12 @@ func parseChart(body []byte, interval string) (Chart, error) {
 		return Chart{}, fmt.Errorf("unexpected chart shape: %.200s", body)
 	}
 	res := r.Chart.Result[0]
+	canadian := IsCanada(in.ID)
+	if canadian {
+		if err := checkCanadaMeta(in, res.Meta.yahooMeta); err != nil {
+			return Chart{}, err
+		}
+	}
 	if len(res.Timestamp) == 0 { // nothing traded in the range
 		return Chart{Timezone: res.Meta.Timezone}, nil
 	}
@@ -1258,7 +1283,8 @@ func parseChart(body []byte, interval string) (Chart, error) {
 	j := 0
 	for i, ts := range res.Timestamp {
 		o, h, l, cl := at(q.Open, i), at(q.High, i), at(q.Low, i), at(q.Close, i)
-		if o == nil || h == nil || l == nil || cl == nil {
+		if o == nil || h == nil || l == nil || cl == nil ||
+			canadian && (*l <= 0 || *l > min(*o, *cl) || *h < max(*o, *cl)) {
 			c.Skipped++
 			continue
 		}

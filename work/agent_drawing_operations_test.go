@@ -306,8 +306,12 @@ func (w *drawingSettingsWindow) Focus() {
 	w.focuses++
 	w.focused()
 }
-func (w *drawingSettingsWindow) Destroy()        {}
-func (w *drawingSettingsWindow) SetTitle(string) {}
+func (w *drawingSettingsWindow) Destroy()                        {}
+func (w *drawingSettingsWindow) SetTitle(string)                 {}
+func (w *drawingSettingsWindow) SetFullScreen(bool)              {}
+func (w *drawingSettingsWindow) IsFullScreen() bool              { return false }
+func (w *drawingSettingsWindow) OnEnterFullScreen(func()) func() { return func() {} }
+func (w *drawingSettingsWindow) OnLeaveFullScreen(func()) func() { return func() {} }
 
 func drawingSettingsWindows(t *testing.T) (*application, *ui.Tester, *ui.Tester, func(func()), string, *drawingSettingsWindow, int64, int64) {
 	t.Helper()

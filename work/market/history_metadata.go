@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"candle/lang"
 )
 
 // Instrument returns local history metadata, or the legacy CME default for
@@ -46,30 +47,45 @@ func (h History) Instrument(symbol string) (Instrument, error) {
 		return bad(err)
 	}
 	if len(data) > 16384 {
-		return bad(errors.New("metadata is larger than 16 KiB"))
+		return bad(errors.New(lang.T("元数据超过 16 KiB")))
 	}
 	dec := json.NewDecoder(strings.NewReader(string(data)))
 	dec.DisallowUnknownFields()
 	if err = dec.Decode(&meta); err != nil {
+		switch e := err.(type) {
+		case *json.SyntaxError:
+			return bad(errors.New(lang.F("JSON 第 %d 字节附近有语法错误", e.Offset)))
+		case *json.UnmarshalTypeError:
+			if e.Field == "" {
+				return bad(errors.New(lang.T("JSON 根节点必须是对象")))
+			}
+			return bad(errors.New(lang.F("JSON 字段 %s 的值或类型不正确", e.Field)))
+		}
+		if err == io.ErrUnexpectedEOF || err == io.EOF {
+			return bad(errors.New(lang.T("JSON 内容不完整")))
+		}
+		if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+			return bad(errors.New(lang.F("无法识别的 JSON 字段 %s", field)))
+		}
 		return bad(err)
 	}
 	if err = dec.Decode(new(any)); err != io.EOF {
-		return bad(errors.New("expected one metadata object"))
+		return bad(errors.New(lang.T("只能填写一个 JSON 对象")))
 	}
 	if meta.Version != 1 {
-		return bad(errors.New("unsupported metadata version (expected 1)"))
+		return bad(errors.New(lang.T("不支持此元数据版本，请使用版本 1")))
 	}
 	if meta.Timezone == "" || meta.Timezone == "Local" || strings.HasPrefix(meta.Timezone, "/") {
-		return bad(errors.New("timezone must be an IANA name"))
+		return bad(errors.New(lang.T("timezone 必须是有效的 IANA 时区名称")))
 	}
 	loc, err := time.LoadLocation(meta.Timezone)
 	if err != nil {
-		return bad(err)
+		return bad(errors.New(lang.T("timezone 必须是有效的 IANA 时区名称")))
 	}
 	parse := func(s string) (time.Duration, error) {
 		v, err := time.Parse("15:04", s)
 		if err != nil || v.Format("15:04") != s {
-			return 0, fmt.Errorf("invalid session time %q (HH:MM)", s)
+			return 0, errors.New(lang.F("交易时段时间 %q 无效，请使用 HH:MM 格式", s))
 		}
 		return time.Duration(v.Hour())*time.Hour + time.Duration(v.Minute())*time.Minute, nil
 	}
@@ -82,13 +98,13 @@ func (h History) Instrument(symbol string) (Instrument, error) {
 		return bad(err)
 	}
 	if closes <= opens {
-		return bad(errors.New("session_close must be after session_open on the same local day"))
+		return bad(errors.New(lang.T("session_close 必须晚于同一天的 session_open")))
 	}
-	if math.IsNaN(meta.Tick) || math.IsInf(meta.Tick, 0) || meta.Tick <= 0 {
-		return bad(errors.New("tick must be positive"))
+	if meta.Tick <= 0 {
+		return bad(errors.New(lang.T("tick 必须大于 0")))
 	}
 	if len(meta.Currency) != 3 || strings.IndexFunc(meta.Currency, func(r rune) bool { return r < 'A' || r > 'Z' }) >= 0 {
-		return bad(errors.New("currency must be three uppercase letters"))
+		return bad(errors.New(lang.T("currency 必须是三个大写字母")))
 	}
 	in.Loc, in.Opens, in.Closes, in.Tick, in.Currency = loc, opens, closes, meta.Tick, meta.Currency
 	// Local history has no execution semantics: do not infer a contract

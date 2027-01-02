@@ -46,7 +46,6 @@ func TestSettingsColorEntries(t *testing.T) {
 			{"背景", func(st *style) *hexColor { return &st.Background }},
 			{"垂直网格线颜色", func(st *style) *hexColor { return &st.VertColor }},
 			{"水平网格线颜色", func(st *style) *hexColor { return &st.HorzColor }},
-			{"分隔线颜色", func(st *style) *hexColor { return &st.BreakColor }},
 			{"十字光标颜色", func(st *style) *hexColor { return &st.Cross }},
 		}},
 		{"坐标", []colorEntry{

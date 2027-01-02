@@ -214,7 +214,7 @@ func (a *application) visibleSpan() (from, to int, ok bool) {
 	}
 	w := a.plotW
 	if w <= 0 {
-		w = a.bounds.W - axisW
+		w = a.bounds.W - a.axisWidth()
 	}
 	if w <= 0 {
 		return 0, n - 1, true

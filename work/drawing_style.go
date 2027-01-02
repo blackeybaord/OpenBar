@@ -49,6 +49,8 @@ const (
 	lineSolid = iota
 	lineDashed
 	lineDotted
+
+	lineAsScript = -1 // an indicator's plot: as its script has it
 )
 
 var lineStyles = []option{{"0", "实线"}, {"1", "虚线"}, {"2", "点线"}}
@@ -408,6 +410,24 @@ func strokeLine(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color, sty
 			continue
 		}
 		seg(x0+dx*a, y0+dy*a, x0+dx*b, y0+dy*b)
+	}
+	l.flush()
+}
+
+// strokeCurve strokes a polyline across indices i0..i1 in style. A dashed or
+// dotted curve goes through liner's own dash state, which carries the phase
+// across vertices and keeps drawing across segments shorter than a pixel.
+func strokeCurve(p *ui.Painter, x, y func(int) float32, i0, i1 int, w float32, c mygostyle.Color, style int) {
+	if i1 <= i0 {
+		return
+	}
+	l := liner{p: p, w: w, c: c}
+	if style != lineSolid {
+		l.on, l.off = dashOf(style, w)
+	}
+	l.moveTo(x(i0), y(i0))
+	for i := i0 + 1; i <= i1; i++ {
+		l.lineTo(x(i), y(i))
 	}
 	l.flush()
 }

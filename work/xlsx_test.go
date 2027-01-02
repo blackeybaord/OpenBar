@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"candle/lang"
 	"candle/market"
 	"candle/pine"
 )
@@ -183,6 +184,70 @@ func TestStrategyReportSheets(t *testing.T) {
 	}
 	if _, err := strategyReportSheets(e, res, bars[:3], time.UTC); err == nil {
 		t.Error("export should reject inconsistent bar indexes")
+	}
+}
+
+// The data start precedes the traded range when warm-up bars were loaded.
+// State that distinction explicitly in each supported workbook language.
+func TestStrategyReportWarmupLabel(t *testing.T) {
+	previous := lang.Shown()
+	t.Cleanup(func() { lang.Set(previous) })
+	bars := []market.Bar{{T: 1700000000000}, {T: 1700003600001}}
+	e := strategyEntry{kind: &indKind{name: "MA"}}
+	res := &pine.StrategyResult{FirstBar: 1, EquityCurve: []float64{1000}}
+	for _, tc := range []struct{ tag, label string }{
+		{"zh", "回测数据起始时间（含预热，UTC）"},
+		{"en", "Backtest data start (including warm-up, UTC)"},
+		{"zh-Hant", "回測資料起始時間（含預熱，UTC）"},
+		{"es", "Backtest data start (including warm-up, UTC)"},
+		{"ar", "Backtest data start (including warm-up, UTC)"},
+	} {
+		t.Run(tc.tag, func(t *testing.T) {
+			lang.Set(tc.tag)
+			sheets, err := strategyReportSheets(e, res, bars, time.UTC)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := buildXLSX(sheets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			summary, equity := readXLSXSheet(t, data, 1), readXLSXSheet(t, data, 4)
+			for ref, want := range map[string]xlsxTestCell{
+				"A22": {text: tc.label}, "B21": {"1", true},
+				"B22": {text: "2023-11-14T22:13:20Z"},
+			} {
+				if got := summary[ref]; got != want {
+					t.Errorf("summary %s = %v, want %v", ref, got, want)
+				}
+			}
+			if got := equity["C2"].text; got != "2023-11-14T23:13:20.001Z" {
+				t.Errorf("first traded bar timestamp = %q", got)
+			}
+		})
+	}
+}
+
+func TestStrategyReportBarBounds(t *testing.T) {
+	bars := []market.Bar{{T: 1700000000000}}
+	e := strategyEntry{kind: &indKind{name: "MA"}}
+	for _, tc := range []struct {
+		name         string
+		first, count int
+		valid        bool
+	}{
+		{"negative start", -1, 0, false},
+		{"start beyond bars", 2, 0, false},
+		{"equity beyond bars", 1, 1, false},
+		{"empty range after last bar", 1, 0, true},
+		{"last bar", 0, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := &pine.StrategyResult{FirstBar: tc.first, EquityCurve: make([]float64, tc.count)}
+			if _, err := strategyReportSheets(e, res, bars, time.UTC); (err == nil) != tc.valid {
+				t.Fatalf("valid=%v, got error %v", tc.valid, err)
+			}
+		})
 	}
 }
 

@@ -108,7 +108,7 @@ func BenchmarkLifecycleHideTab(b *testing.B) {
 	a := testApp()
 	a.setLayout("4")
 	quickTab(a)
-	a.set.Chart.Type = "heikin"
+	a.cell.barType = "heikin"
 	for _, c := range a.tabs[0].cells {
 		c.bars = fakeBars(5000, 60_000)
 	}

@@ -33,7 +33,7 @@ func TestFootprintCache(t *testing.T) {
 	first.icons.dir = dir
 	tape := denseTape(first.bars, 6)
 	first.tradesOf = func(string) (tradeFeed, bool) { return tape, true }
-	first.set.Chart.Type = "footprint"
+	first.cell.barType = "footprint"
 	first.view.spacing = 96
 	tt.Frame()
 	drain(func() bool { return first.fp != nil && first.fp.complete(first.fp.need.Load(), 3_600_000) })
@@ -49,7 +49,7 @@ func TestFootprintCache(t *testing.T) {
 	next.icons.dir = dir
 	again := &fakeTape{trades: tape.trades}
 	next.tradesOf = func(string) (tradeFeed, bool) { return again, true }
-	next.set.Chart.Type = "footprint"
+	next.cell.barType = "footprint"
 	next.view.spacing = 200 // the cache's bars, and the newest, in sight
 	tt2.Frame()
 	if need := next.fp.need.Load(); need < from {

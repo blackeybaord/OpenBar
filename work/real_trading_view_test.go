@@ -1070,6 +1070,17 @@ func TestRealStopTagsStickToLines(t *testing.T) {
 			if math.IsNaN(float64(lineY)) || math.IsInf(float64(lineY), 0) {
 				continue // off-screen price: no line, no tag
 			}
+			if stage.name == "zoomed" && lv.Tone == "sl" {
+				x := a.bounds.X + a.plotW - 12
+				if !near8(tt.Image().RGBAAt(int(x), int(lineY)+4), a.pal.field, 4) {
+					t.Fatalf("stop tag missing at x=%.0f inside its click target", x)
+				}
+				tt.ClickAt(testPoint(x, lineY))
+				if s.Editing == nil {
+					t.Fatal("clicking the stop tag did not open the editor")
+				}
+				s.Editing = nil
+			}
 			if want := lineY - a.bounds.Y - 11; math.Abs(float64(lv.Y-want)) > 0.5 {
 				t.Fatalf("%s: %s tag at Y=%.2f, want %.2f glued to line %.2f", stage.name, lv.Tone, lv.Y, want, lineY)
 			}

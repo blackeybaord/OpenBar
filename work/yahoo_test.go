@@ -129,7 +129,7 @@ func TestSessionLines(t *testing.T) {
 	a := testApp()
 	a.symbol = "US:AAPL"
 	a.set.Chart.Zone = "Asia/Shanghai"
-	got := dayBreaks(bars, 0, len(bars)-1, 3_600_000, a.dayOf())
+	got := dayBreaks(bars, 0, len(bars)-1, 3_600_000, a.periodStart("1d"))
 	if !slices.Equal(got, []dayBreak{{7, 0}, {14, 0}}) {
 		t.Fatalf("stock: %v", got)
 	}
@@ -141,7 +141,7 @@ func TestSessionLines(t *testing.T) {
 		}
 	}
 	a.symbol = "CME:NQ"
-	if got := dayBreaks(bars, 0, len(bars)-1, 3_600_000, a.dayOf()); len(got) != 1 || time.UnixMilli(bars[got[0].i].T).In(ny).Hour() != 18 {
+	if got := dayBreaks(bars, 0, len(bars)-1, 3_600_000, a.periodStart("1d")); len(got) != 1 || time.UnixMilli(bars[got[0].i].T).In(ny).Hour() != 18 {
 		t.Fatalf("future: %v", got)
 	}
 }

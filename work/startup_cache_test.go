@@ -228,7 +228,7 @@ func TestStartupRefreshDiscardsPendingOldHistory(t *testing.T) {
 
 func TestStartupPreviewRenkoBaselineIncludesEveryBrick(t *testing.T) {
 	a, _ := armedAuto(t)
-	a.set.Chart.Type, a.set.Chart.RenkoBox = "renko", 1
+	a.cell.barType, a.cell.renkoBox = "renko", 1
 	for i := range a.bars {
 		a.bars[i].O, a.bars[i].H, a.bars[i].L, a.bars[i].C = 100, 100, 100, 100
 	}

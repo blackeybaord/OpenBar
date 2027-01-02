@@ -1025,6 +1025,9 @@ func drawLabel(p *ui.Painter, r ui.Rect, lb pine.Label, x, y float32, pane bool)
 	sz := shapeSizes[min(max(lb.Size, 0), len(shapeSizes)-1)]
 	if lb.Style == pine.ShapeCircle { // by the label's font, as TradingView: 22 at size.tiny
 		sz = 2*fs + 4
+		if lb.Size == 0 { // size.auto, whose text is 0 high there: 7 across
+			sz = 7
+		}
 	}
 	// A label reaches at most its box, its tip and its shape from its point.
 	if reach := bw + tip + sz; x+reach < r.X || x-reach > r.X+r.W {
@@ -1083,6 +1086,9 @@ func (a *application) drawPlot(cv canvas, ind *indicator, k *indKind, s *series,
 	p, vals, off := cv.p, s.out[j], plotShift(s, j)
 	i0, i1 := barSpan(len(vals), cv.from, cv.to, off)
 	i0 = max(i0, firstShown(s.vm, fmt.Sprintf("plot:%d", j)))
+	if i0 > i1 {
+		return
+	}
 	w := scriptWidth(ind, s, j)
 	base := cv.y(pl.Histbase)
 	switch pl.Style {
@@ -1173,7 +1179,7 @@ func strokePlot(cv canvas, ind *indicator, k *indKind, s *series, j, style, i0, 
 	vals, off := s.out[j], plotShift(s, j)
 	breaks := style == pine.StyleLineBr || style == pine.StyleAreaBr
 	l := liner{p: cv.p, w: w}
-	l.on, l.off = dashOf(ind.lineStyle(j), w)
+	l.on, l.off = dashOf(ind.lineStyle(s, j), w)
 	open := false // a run in l.c has begun
 	flush := func() {
 		l.lift()
@@ -1237,7 +1243,7 @@ func strokeSteps(cv canvas, ind *indicator, k *indKind, s *series, j int, breaks
 		}
 	}
 	l := liner{p: cv.p, w: w}
-	l.on, l.off = dashOf(ind.lineStyle(j), w)
+	l.on, l.off = dashOf(ind.lineStyle(s, j), w)
 	held := false // there is a step to go on from, ended at px, py
 	px, py := float32(0), float32(0)
 	for i := i0; i <= i1; i++ {

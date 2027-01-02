@@ -63,6 +63,7 @@ type application struct {
 	tdw       market.Tadawul    // the Saudi Exchange's shares and TASI, from CNBC
 	caps      market.CryptoCap  // the coins' market caps, from CoinMarketCap
 	dse       market.DSE        // Dhaka's shares and indices, from DSE Intelligence
+	fred      market.Treasury   // US Treasury yields, from FRED
 	postModel func(func())      // dispatch on the main thread without requesting a window frame
 	post      func(func())      // runs fn on the main thread
 	spawn     func(func())      // starts background work; the tests drop it
@@ -120,6 +121,7 @@ type application struct {
 	island                                islandSide
 	edges                                 phoneEdges // as the chart drawn has them: chartEdges
 	phone                                 bool       // the window is laid out as a phone's
+	fullHinted                            bool       // how to leave full screen was told this run
 	phoneWatch                            bool       // a phone's screen shows the watchlist, not the chart
 	phoneDraw                             bool       // a phone's row of drawing tools is up
 	watchBand                             ui.Rect    // the watchlist's band under the charts, as the last frame had it
@@ -128,6 +130,7 @@ type application struct {
 	// The watchlist and the search.
 	infos          map[string]market.Symbol
 	quotes         map[string]market.Ticker
+	priceAt        map[string]time.Time // when each market's price last came in
 	all            []market.Ticker
 	allState       int             // 0 not asked, 1 loading, 2 loaded, 3 failed
 	perps          []market.Ticker // every perpetual, for the search
@@ -190,6 +193,7 @@ type application struct {
 	uiReaders                        map[any]uiReader
 	foldSignal                       *ui.Signal[int]
 	found                            foundCache
+	searchHistory                    func() ([]market.Instrument, map[string]error)
 	dayOpens                         map[string]dayOpen  // Binance's markets' prices as the day began, by symbol
 	ext                              map[string]extState // US stocks' pre-market and after-hours prices, by symbol
 	sizes                            watchSizes          // the watchlist's turnovers and market caps
@@ -439,6 +443,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		twelve: market.TwelveData{HTTP: bin.HTTP, Key: set.TwelveData.key()},
 		dps:    market.PSX{HTTP: bin.HTTP},
 		dse:    market.DSE{HTTP: bin.HTTP},
+		fred:   market.Treasury{HTTP: bin.HTTP},
 		caps:   market.CryptoCap{HTTP: bin.HTTP},
 		iss:    market.MOEX{HTTP: bin.HTTP},
 		tw:     market.Taiwan{},
@@ -462,6 +467,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		spawn:          func(f func()) { go f() },
 		infos:          map[string]market.Symbol{},
 		quotes:         map[string]market.Ticker{},
+		priceAt:        map[string]time.Time{},
 		ptTimes:        map[string]*string{},
 		feeds:          map[string]*sharedFeed{},
 		nextID:         maxDrawingID(set.Drawings, set.Alerts),
@@ -1096,9 +1102,11 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	pause := time.Second
 	for {
 		heard := false
+		var alertStream streamAlertState
 		feed.Stream(ctx, sym, iv, func(bar market.Bar, closed bool, _ int64) {
 			heard = true
 			a.postStream(sym, nil, func() {
+				a.priceAt[sym] = time.Now()
 				a.receiveBars(f, []market.Bar{bar}, false)
 				var liveBars []market.Bar
 				a.each(f, func() {
@@ -1117,9 +1125,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				if a.barPricesAreQuotes(sym, iv) {
 					a.onPrice(sym, bar.C)
 				}
-				if len(liveBars) > 0 {
-					a.checkIndicatorAlerts(sym, iv, liveBars, closed)
-				}
+				a.checkStreamIndicatorAlerts(sym, iv, liveBars, bar.T, closed, &alertStream)
 			})
 		})
 		if ctx.Err() != nil {
@@ -1190,8 +1196,8 @@ func (a *application) refreshPreview(f *sharedFeed, bars []market.Bar, sym, iv s
 // page has a different start, and a replay displays its own cut of the page.
 func (a *application) receiveBars(f *sharedFeed, got []market.Bar, refetch bool) {
 	var bricks map[*cell]int
-	if a.set.Chart.Type == "renko" {
-		for _, c := range f.cells {
+	for _, c := range f.cells {
+		if c.chartType() == "renko" {
 			if c.view.offset < 0 && !c.replay.active && (c.feedPage != nil || refetch) {
 				if bricks == nil {
 					bricks = make(map[*cell]int)
@@ -1240,7 +1246,7 @@ func (a *application) receiveBars(f *sharedFeed, got []market.Bar, refetch bool)
 					a.scrollAfterMerge(p.added, bricks[c])
 				}
 			}
-			if a.set.Chart.Type == "renko" && c.view.offset < 0 && !slices.Contains(a.windowCells(), c) {
+			if c.chartType() == "renko" && c.view.offset < 0 && !slices.Contains(a.windowCells(), c) {
 				c.dispCache = displayBarCache{}
 			}
 		})
@@ -1260,7 +1266,7 @@ func (a *application) addBars(got []market.Bar) {
 		a.restoreReplay()
 		return
 	}
-	renkoScrolled := a.view.offset < 0 && a.set.Chart.Type == "renko"
+	renkoScrolled := a.view.offset < 0 && a.chartType() == "renko"
 	beforeN := 0
 	if renkoScrolled {
 		beforeBars, _ := a.displayBars()
@@ -1273,7 +1279,7 @@ func (a *application) addBars(got []market.Bar) {
 
 func (a *application) scrollAfterMerge(added, beforeN int) {
 	if a.view.offset < 0 {
-		if a.set.Chart.Type == "renko" {
+		if a.chartType() == "renko" {
 			if beforeN > 0 {
 				afterBars, _ := a.displayBars()
 				added = len(afterBars) - beforeN
@@ -1368,7 +1374,7 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		return
 	}
 	var edgeT int64
-	pinRenko := a.set.Chart.Type == "renko" && a.view.offset < 0 && len(a.bars) > 0
+	pinRenko := a.chartType() == "renko" && a.view.offset < 0 && len(a.bars) > 0
 	if pinRenko {
 		if before, _ := a.displayBars(); len(before) > 0 {
 			v := a.view
@@ -1453,6 +1459,9 @@ func (a *application) follow(ctx context.Context, feed market.Feed, list []strin
 					return
 				}
 				maps.Copy(a.quotes, batch)
+				for sym := range batch {
+					a.priceAt[sym] = time.Now()
+				}
 				a.refreshWatch()
 				for _, t := range batch {
 					a.onPrice(t.Symbol, t.Last)
@@ -1511,27 +1520,59 @@ func (a *application) foundFor(query string) *foundCache {
 	}
 	if !f.done || f.q != typed || f.gen != a.searchGen || !slices.Equal(f.watch, watch) {
 		pairs := slices.Concat(a.all, a.perps, a.others)
+		var history []market.Instrument
+		var failures map[string]error
+		if q != "" || slices.ContainsFunc(watch, market.IsHistory) {
+			load := a.history().Markets
+			if a.symSearch {
+				if a.searchHistory == nil {
+					a.searchHistory = sync.OnceValues(load)
+				}
+				load = a.searchHistory
+			}
+			history, failures = load()
+		}
+		var hits []market.Ticker
 		if q == "" {
-			hits := browseHits(pairs, watch, a.oandaList, a.bqList, a.exnessList, a.mt5List)
-			*f = foundCache{done: true, gen: a.searchGen, watch: slices.Clone(watch), hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
-			return f
+			hits = browseHits(pairs, watch, a.oandaList, a.bqList, a.exnessList, a.mt5List)
+		} else {
+			local := localMarkets
+			if in, ok := market.CnContract(q); ok { // a month of China's futures: au2606
+				local = slices.Concat(local, []market.Instrument{in})
+			}
+			if in, ok := market.B3Share(q); ok { // a B3 ticker: petr4
+				local = slices.Concat(local, []market.Instrument{in})
+			}
+			if in, ok := market.CanadaShare(q); ok {
+				in.Alias = strings.ReplaceAll(q, "-", "")
+				local = slices.Concat(local, []market.Instrument{in})
+			}
+			if in, ok := market.EuShare(q); ok { // a European ticker: sap.de, XETR:SAP
+				in.Alias = q // found by the ticker as it was written
+				local = slices.Concat(local, []market.Instrument{in})
+			}
+			// Include broken history symbols in matching, but not in the
+			// selectable results. Local metadata does not alter search names.
+			for _, id := range slices.Sorted(maps.Keys(failures)) {
+				in, _ := market.InstrumentOf(id)
+				history = append(history, in)
+			}
+			hits = searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, history, a.taiwan.list, a.nse.list, a.psx.list, a.moex.list, a.saudi.list, market.Dhaka), a.stocksFor(q), a.zhFound[q], math.MaxInt)
 		}
-		local := localMarkets
-		if in, ok := market.CnContract(q); ok { // a month of China's futures: au2606
-			local = slices.Concat(local, []market.Instrument{in})
+		var historyErrors []historySearchError
+		if len(failures) > 0 {
+			hits = slices.DeleteFunc(hits, func(hit market.Ticker) bool {
+				if err := failures[hit.Symbol]; err != nil {
+					historyErrors = append(historyErrors, historySearchError{hit.Symbol, err})
+					return true
+				}
+				return false
+			})
 		}
-		if in, ok := market.B3Share(q); ok { // a B3 ticker: petr4
-			local = slices.Concat(local, []market.Instrument{in})
-		}
-		if in, ok := market.EuShare(q); ok { // a European ticker: sap.de, XETR:SAP
-			in.Alias = q // found by the ticker as it was written
-			local = slices.Concat(local, []market.Instrument{in})
-		}
-		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.history().Markets(), a.taiwan.list, a.nse.list, a.psx.list, a.moex.list, a.saudi.list, market.Dhaka), a.stocksFor(q), a.zhFound[q], math.MaxInt)
 		if typed != q { // 台積電, as Taipei lists it, before New York's
 			slices.SortStableFunc(hits, func(x, y market.Ticker) int { return a.taiwanNamed(y.Symbol, typed) - a.taiwanNamed(x.Symbol, typed) })
 		}
-		*f = foundCache{done: true, q: typed, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
+		*f = foundCache{done: true, q: typed, gen: a.searchGen, watch: watch, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds), historyErrors: historyErrors}
 	}
 	return f
 }
@@ -1856,7 +1897,7 @@ func (a *application) searchUS(query string) {
 func (a *application) wholeCode(q string) bool {
 	return slices.ContainsFunc(a.foundFor(q).hits, func(t market.Ticker) bool {
 		_, code, _ := strings.Cut(t.Symbol, ":")
-		return strings.EqualFold(code, q) && (market.IsUSStock(t.Symbol) || market.IsEurope(t.Symbol))
+		return strings.EqualFold(code, q) && (market.IsUSStock(t.Symbol) || market.IsEurope(t.Symbol) || market.IsCanada(t.Symbol))
 	})
 }
 
@@ -1920,12 +1961,18 @@ func codeQuery(q string) bool {
 // foundCache is the search's last results, for the query, the generation of
 // what it looked through and how many it wanted.
 type foundCache struct {
-	done   bool
-	q      string
-	gen    int
-	watch  []string
-	hits   []market.Ticker
-	groups []hitGroup
+	done          bool
+	q             string
+	gen           int
+	watch         []string
+	hits          []market.Ticker
+	groups        []hitGroup
+	historyErrors []historySearchError
+}
+
+type historySearchError struct {
+	symbol string
+	err    error
 }
 
 // A hitGroup is the search's findings in a section of the watchlist's.
@@ -1975,7 +2022,7 @@ var popularByID = func() map[string]market.Instrument {
 // localMarkets are the markets the search finds without asking anyone,
 // beside the pairs and the stocks: the futures, the currency pairs and the
 // indices, by code and by Chinese name.
-var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex, market.Indices, market.Europe)
+var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex, market.Indices, market.Europe, market.Canada)
 
 // feedOf is where sym's bars come from: Twelve Data, with the user's key,
 // for the pairs and the markets Yahoo has late; Sina for US stocks when the
@@ -2017,6 +2064,8 @@ func (a *application) feedOf(sym string) market.Feed {
 		return a.tdw
 	case market.IsDSE(sym):
 		return a.dse
+	case market.IsTreasury(sym):
+		return &a.fred
 	case market.IsCryptoCap(sym):
 		return a.caps
 	}
@@ -2077,7 +2126,7 @@ func (a *application) barFeedFor(sym, iv string) market.Feed {
 	f := a.barFeedOf(sym)
 	// MT5's are on this computer already, and what is kept of them would
 	// outlive a change of broker or of its server time; so are HIST:'s.
-	if a.icons.dir != "" && !market.IsMT5(sym) && !market.IsHistory(sym) {
+	if a.icons.dir != "" && !market.IsMT5(sym) && !market.IsHistory(sym) && !market.IsTreasury(sym) {
 		a.syncKlinePolicy()
 		a.klines.setLimitMB(a.set.KlineCacheMB)
 		source, kind, profile := a.klineProfile(sym)
@@ -2146,6 +2195,8 @@ func byFeed(names []string) (groups [][]string) {
 			return "tadawul"
 		case market.IsDSE(n):
 			return "dse"
+		case market.IsTreasury(n):
+			return "fred"
 		case market.IsCryptoCap(n):
 			return "cryptocap"
 		}
@@ -2163,7 +2214,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "taiwan", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul", "dse", "cryptocap") {
+	for _, s := range append(order, "yahoo", "taiwan", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul", "dse", "fred", "cryptocap") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}
@@ -2442,6 +2493,9 @@ func (a *application) names(sym string) (base, quote string) {
 		return s.Base, s.Quote
 	}
 	if in, ok := a.instrumentOf(sym); ok {
+		if market.IsCanada(sym) {
+			return in.Code, in.Currency
+		}
 		return in.Code, ""
 	}
 	if code, ok := strings.CutPrefix(sym, "EXNESS:"); ok { // the account's own code: XAUUSD, XAUUSDm
@@ -2601,21 +2655,22 @@ func (a *application) countsDown(ivMs int64) bool {
 // delay is how late the market on the chart comes.
 func (a *application) delay() time.Duration { return a.feedMeta(a.symbol).Delay }
 
-// dayOf is when the day holding a time began, for the day lines: a stock's
-// or a future's session (9:30 or 18:00 the evening before, New York time),
-// a metal's quoted by OANDA or biquote (18:00 in New York too), a pair's
-// midnight as the settings say.
-func (a *application) dayOf() func(int64) int64 {
-	if a.interval == intradayKey {
-		return a.intradayDayOf() // 分时's day is the one its bars are of
-	}
+// periodStart is when the market's bar of the interval key holding a time
+// opens, for the separators: a stock's or a future's by its sessions, a
+// pair's by UTC's clock. An MT5 broker's day is not known here: 一天的起点
+// says it.
+func (a *application) periodStart(key string) func(int64) int64 {
+	iv, _ := market.ParseInterval(key)
 	if in, ok := a.daySession(a.symbol); ok {
-		return in.SessionStart
+		return in.Starts(iv, a.eth(), a.rth())
 	}
-	return midnights(a.set.Chart.breakLoc())
+	if market.IsMT5(a.symbol) && a.interval != intradayKey {
+		return iv.Starts(a.set.Chart.breakLoc())
+	}
+	return iv.Starts(time.UTC)
 }
 
-// daySession is the market's session, for the day lines and 分时: the
+// daySession is the market's session, for the separators and 分时: the
 // exchanges OpenBar knows, and the metals, index CFDs and pairs OANDA and
 // biquote quote.
 func daySession(sym string) (market.Instrument, bool) {
@@ -2725,7 +2780,7 @@ func lateWhat(sym string) string {
 // Yahoo, are all 0.
 func hasVolume(sym string) bool {
 	in, _ := market.InstrumentOf(sym)
-	return !in.FX
+	return !in.FX && !market.IsTreasury(sym)
 }
 
 // volumeUnit is what a bar's volume counts: coins, contracts or shares.

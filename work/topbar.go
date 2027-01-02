@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
+	"candle/market"
 )
 
 // The chart types' icons, by style.Type.
@@ -52,12 +53,11 @@ func popupButtonStyle(k palette, open func() bool) s.Attr {
 
 // chartTypeButton shows the chart type's icon, and a menu of them all.
 func (a *application) chartTypeButton(t *ui.Theme, k palette) {
-	st := &a.set.Chart
 	b := ui.ButtonBase().Key("chart-type").Style(s.Width(32), s.Height(28), s.NoShrink(true), s.Margin(s.Pad(0, 2, 0, 6).Logical()), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).
 		Label(lang.T("图表类型")).Tooltip(lang.T("图表类型"))
 	open := a.popup(&a.typeMenu)
 	b.Style(popupButtonStyle(k, open.Get))
-	icon := chartTypeIcons[st.Type]
+	icon := chartTypeIcons[a.chartType()]
 	if icon == nil {
 		icon = candleIcon
 	}
@@ -71,7 +71,10 @@ func (a *application) chartTypeButton(t *ui.Theme, k palette) {
 		ui.Column().Style(s.Width(184), s.Padding(4), s.Gap(2)).Children(func() {
 			_, hasTrades := a.tradesOf(a.symbol)
 			for _, o := range chartTypes {
-				chosen := st.Type == o.key
+				if market.IsTreasury(a.symbol) && o.key != "line" {
+					continue
+				}
+				chosen := a.chartType() == o.key
 				off := o.key == "footprint" && !hasTrades
 				row := m.row(ui.Row().Key("chart-type-"+o.key).Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 10), s.Gap(10), s.Align(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T(o.label)))
 				col := t.Text
@@ -95,7 +98,10 @@ func (a *application) chartTypeButton(t *ui.Theme, k palette) {
 				row.OnClick(func() {
 					if !off {
 						a.setPopup(&a.typeMenu, false)
-						st.Type = o.key
+						if market.IsTreasury(a.symbol) {
+							return
+						}
+						a.activeCell().barType = o.key
 						a.save()
 					}
 				})
@@ -172,6 +178,10 @@ func (a *application) toolsButton(t *ui.Theme, k palette) {
 			{key: "tool-csv", label: "导出 CSV 数据…", icon: csvIcon, sepBefore: true, do: func() { a.post(a.exportCSV) }},
 			{key: "tool-history", label: "下载历史 K 线…", icon: downloadIcon, active: a.histDown.Open, do: a.openHistoryDownload},
 			{key: "tool-api", label: "本地 AI / API", icon: apiIcon, dot: a.api != nil, do: func() { a.openSettingsPage("本地接口") }},
+		}
+		if !a.mobile && a.bar.fold >= foldMore {
+			full := modelValue(a, func() bool { return a.chartWindow.fullScreen }).Get()
+			items = append([]toolItem{{key: "tool-fullscreen", label: "全屏", icon: fullScreenIcon, active: full, shortcut: fullScreenKey.String(), do: a.toggleFullScreen}}, items...)
 		}
 		if a.bar.fold >= foldTheme {
 			label, icon, toggle := a.themeToggle(t)

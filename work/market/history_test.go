@@ -229,8 +229,8 @@ func TestHistoryFiles(t *testing.T) {
 	if err := os.Remove(plain); err != nil {
 		t.Fatal(err)
 	}
-	if m := h.Markets(); len(m) != 1 || m[0].ID != "HIST:YM" {
-		t.Fatalf("markets %+v", m)
+	if m, failures := h.Markets(); len(m) != 1 || m[0].ID != "HIST:YM" || len(failures) != 0 {
+		t.Fatalf("markets %+v errors %v", m, failures)
 	}
 	if s, err := h.Symbols(ctx, "HIST:YM"); err != nil || s[0].Tick != 1 {
 		t.Fatalf("whole prices: %+v %v", s, err)

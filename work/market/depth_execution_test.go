@@ -83,3 +83,28 @@ func TestEstimateExecutionFloatingPointBoundary(t *testing.T) {
 		t.Fatalf("mistook materially missing depth for rounding: %+v, %v", r, ok)
 	}
 }
+
+// Finite inputs alone do not guarantee finite computed results. Retain the
+// arithmetic overflow guards even though NaN checks on bps are redundant.
+func TestEstimateExecutionRejectsOverflow(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		book OrderBook
+		qty  float64
+	}{
+		{"notional", OrderBook{
+			Bids: []DepthLevel{{Price: 1, Qty: 2}},
+			Asks: []DepthLevel{{Price: math.MaxFloat64, Qty: 2}},
+		}, 2},
+		{"cost", OrderBook{
+			Bids: []DepthLevel{{Price: 0.5, Qty: 1}},
+			Asks: []DepthLevel{{Price: 1, Qty: 1}, {Price: math.MaxFloat64, Qty: 1}},
+		}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, ok := tc.book.EstimateExecution(tc.qty, true); ok {
+				t.Fatal("accepted overflowing estimate")
+			}
+		})
+	}
+}

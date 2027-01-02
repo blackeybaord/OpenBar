@@ -244,7 +244,7 @@ func (a *application) chooseStrategy(ch strategyChoice, live bool) {
 		if !strategyKindUsable(ch.kind) {
 			return
 		}
-		a.addIndicator(ch.kind)
+		a.addByHand(ch.kind)
 		if n := len(a.indicators); n > 0 {
 			id = a.indicators[n-1].ID
 		}

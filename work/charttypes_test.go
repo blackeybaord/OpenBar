@@ -191,8 +191,8 @@ func TestNewChartTypesUI(t *testing.T) {
 	}
 	shot(t, tt, "charttypes-menu-dark")
 	click(t, tt, "平均K线")
-	if a.set.Chart.Type != "heikin" || loadSettings(a.file).Chart.Type != "heikin" {
-		t.Fatalf("heikin: type %q, saved %q", a.set.Chart.Type, loadSettings(a.file).Chart.Type)
+	if a.cell.barType != "heikin" || loadSettings(a.file).Charts[0].Type != "heikin" {
+		t.Fatalf("heikin: type %q, saved %q", a.cell.barType, loadSettings(a.file).Charts[0].Type)
 	}
 	upPx, downPx := countPlotUpDown(tt.Image(), a, k)
 	if upPx < 50 || downPx < 50 {
@@ -216,8 +216,8 @@ func TestNewChartTypesUI(t *testing.T) {
 	// 2. Switch to Renko via top-bar Chart Type dropdown.
 	click(t, tt, "图表类型")
 	click(t, tt, "砖形图")
-	if a.set.Chart.Type != "renko" || loadSettings(a.file).Chart.Type != "renko" {
-		t.Fatalf("renko: type %q, saved %q", a.set.Chart.Type, loadSettings(a.file).Chart.Type)
+	if a.cell.barType != "renko" || loadSettings(a.file).Charts[0].Type != "renko" {
+		t.Fatalf("renko: type %q, saved %q", a.cell.barType, loadSettings(a.file).Charts[0].Type)
 	}
 	upPx, downPx = countPlotUpDown(tt.Image(), a, k)
 	if upPx < 50 || downPx < 50 {
@@ -245,8 +245,8 @@ func TestNewChartTypesUI(t *testing.T) {
 	// 3. Switch to Baseline via top-bar Chart Type dropdown.
 	click(t, tt, "图表类型")
 	click(t, tt, "基线")
-	if a.set.Chart.Type != "baseline" || loadSettings(a.file).Chart.Type != "baseline" {
-		t.Fatalf("baseline: type %q, saved %q", a.set.Chart.Type, loadSettings(a.file).Chart.Type)
+	if a.cell.barType != "baseline" || loadSettings(a.file).Charts[0].Type != "baseline" {
+		t.Fatalf("baseline: type %q, saved %q", a.cell.barType, loadSettings(a.file).Charts[0].Type)
 	}
 	upPx, downPx = countPlotUpDown(tt.Image(), a, k)
 	if upPx < 50 || downPx < 50 {
@@ -265,7 +265,7 @@ func TestNewChartTypesUI(t *testing.T) {
 	}
 
 	// 5. Settings › Symbol selects Renko and shows Box size input, persisted on 确认.
-	a.set.Chart.Type = "baseline"
+	a.cell.barType = "baseline"
 	tt.Frame()
 	openSettings(t, tt, "K线")
 	click(t, tt, "基线")
@@ -273,10 +273,10 @@ func TestNewChartTypesUI(t *testing.T) {
 	if !tt.HasText("砖块大小") || !tt.HasText("0 为自动 (ATR)") {
 		t.Fatalf("Settings › Symbol in Renko lacks box size controls: %v", tt.Texts())
 	}
-	a.set.Chart.RenkoBox = 250
+	a.cell.renkoBox = 250
 	tt.Frame()
 	click(t, tt, "确认")
-	saved := loadSettings(a.file).Chart
+	saved := loadSettings(a.file).Charts[0]
 	if saved.Type != "renko" || saved.RenkoBox != 250 {
 		t.Fatalf("settings persistence: got type=%q renkoBox=%v", saved.Type, saved.RenkoBox)
 	}
@@ -299,7 +299,7 @@ func TestNewChartTypesUI(t *testing.T) {
 		{"renko", 1e7}, // forces 1 fallback brick
 		{"baseline", 0},
 	} {
-		a.set.Chart.Type, a.set.Chart.RenkoBox = tc.typ, tc.box
+		a.cell.barType, a.cell.renkoBox = tc.typ, tc.box
 		tt.MoveTo(testPoint(chartLeft(a)+350, chartTop(a)+220))
 		tt.Frame()
 		tt.Frame()
@@ -309,7 +309,7 @@ func TestNewChartTypesUI(t *testing.T) {
 	lang.Set("en")
 	a.publishUI()
 	t.Cleanup(func() { lang.Set("") })
-	a.set.Chart.Type, a.set.Chart.RenkoBox = "renko", 0
+	a.cell.barType, a.cell.renkoBox = "renko", 0
 	tt.Frame()
 	tt.Frame()
 	checkEnglish := func(where string) {
@@ -350,7 +350,7 @@ func TestNewChartTypesUI(t *testing.T) {
 
 func TestDisplayBarsCache(t *testing.T) {
 	a := testApp()
-	a.set.Chart.Type = "heikin"
+	a.cell.barType = "heikin"
 	b1, _ := a.displayBars()
 	b2, _ := a.displayBars()
 	if len(b1) == 0 || &b1[0] != &b2[0] {
@@ -361,13 +361,13 @@ func TestDisplayBarsCache(t *testing.T) {
 	if &b3[0] == &b1[0] {
 		t.Fatalf("expected cache invalidation when last bar changes")
 	}
-	a.set.Chart.Type = "renko"
+	a.cell.barType = "renko"
 	r1, sz1 := a.displayBars()
 	r2, sz2 := a.displayBars()
 	if len(r1) == 0 || &r1[0] != &r2[0] || sz1 != sz2 {
 		t.Fatalf("expected cached Renko slice across repeated calls")
 	}
-	a.set.Chart.RenkoBox = sz1 * 2
+	a.cell.renkoBox = sz1 * 2
 	r3, sz3 := a.displayBars()
 	if &r3[0] == &r1[0] || sz3 == sz1 {
 		t.Fatalf("expected cache invalidation when RenkoBox changes")
@@ -478,8 +478,8 @@ func TestRenkoVolumeAndTimestamps(t *testing.T) {
 func TestRenkoNavigationAndSyncParity(t *testing.T) {
 	// 1. Renko centerOn, openGoto, seekDate, and fitRange in brick index space.
 	a := testApp()
-	a.set.Chart.Type = "renko"
-	a.set.Chart.RenkoBox = 200 // fewer bricks than len(a.bars)=600
+	a.cell.barType = "renko"
+	a.cell.renkoBox = 200 // fewer bricks than len(a.bars)=600
 	tt := newTester(a, false)
 
 	bricks, _ := a.displayBars()
@@ -544,8 +544,8 @@ func TestRenkoNavigationAndSyncParity(t *testing.T) {
 	a5 := testApp()
 	a5.interval = "5m"
 	a5.bars = fakeBars(2000, 300_000) // ~6.94 days of 5m bars (> 500 raw bars for 5D)
-	a5.set.Chart.Type = "renko"
-	a5.set.Chart.RenkoBox = 0
+	a5.cell.barType = "renko"
+	a5.cell.renkoBox = 0
 	a5.plotW = a.plotW
 	p5D, _ := rangeOf("5D")
 	if !a5.rangeFits(p5D) {
@@ -573,8 +573,8 @@ func TestRenkoNavigationAndSyncParity(t *testing.T) {
 	// and olderCame keeps scrolled view pinned by timestamp.
 	aOld := testApp()
 	aOld.atStart = false
-	aOld.set.Chart.Type = "renko"
-	aOld.set.Chart.RenkoBox = 1200 // yields < 100 bricks from 600 raw bars
+	aOld.cell.barType = "renko"
+	aOld.cell.renkoBox = 1200 // yields < 100 bricks from 600 raw bars
 	aOld.plotW = a.plotW
 	bOld, _ := aOld.displayBars()
 	if len(bOld) >= 150 {
@@ -604,8 +604,8 @@ func TestRenkoNavigationAndSyncParity(t *testing.T) {
 
 	// 3. addBars while scrolled left shifts offset by display brick delta, not raw bar delta.
 	aLive := testApp()
-	aLive.set.Chart.Type = "renko"
-	aLive.set.Chart.RenkoBox = 100
+	aLive.cell.barType = "renko"
+	aLive.cell.renkoBox = 100
 	aLive.plotW = a.plotW
 	bLive0, _ := aLive.displayBars()
 	aLive.view.offset = -30
@@ -649,8 +649,8 @@ func TestRenkoNavigationAndSyncParity(t *testing.T) {
 	la := layoutApp("3h", [2]string{"ETHUSDT", "1h"}, [2]string{"SOLUSDT", "5m"})
 	la.cells[2].bars = fakeBars(2000, 300_000) // ~7 days of 5m bars so c0 can scroll back inside c2's window
 	la.set.Sync.Time = true
-	la.set.Chart.Type = "renko"
-	la.set.Chart.RenkoBox = 0
+	la.cell.barType = "renko"
+	la.cell.renkoBox = 0
 	// Scale cell 1's volatility differently so cell 0 and cell 1 have distinct Renko brick counts on 1h.
 	for i := range la.cells[1].bars {
 		b := &la.cells[1].bars[i]
@@ -713,14 +713,14 @@ func TestRenkoNavigationAndSyncParity(t *testing.T) {
 		t.Fatalf("resetView on Renko did not sync peers to home: c1=%v c2=%v home=%v", c1.view.offset, c2.view.offset, la.home())
 	}
 	// Huge RenkoBox forcing 1 fallback brick on all panes syncs and renders without panic/OOB.
-	la.set.Chart.RenkoBox = 1e8
+	la.cell.renkoBox = 1e8
 	la.on(c0, func() {
 		la.centerOn(0)
 		la.syncTime()
 	})
 	ltt.Frame()
 	// Switch back to Candles and verify syncTime aligns cleanly in raw candle index space.
-	la.set.Chart.Type, la.set.Chart.RenkoBox = "", 0
+	la.cell.barType, la.cell.renkoBox = "", 0
 	la.on(c0, func() {
 		la.centerOn(len(c0.bars) / 2)
 		la.syncTime()
@@ -807,7 +807,7 @@ strategy.exit("X", "L", stop = 113, limit = 145)
 		b.T, b.V = int64(i+1)*3_600_000, 1
 		a.bars = append(a.bars, b)
 	}
-	a.set.Chart.Type, a.set.Chart.RenkoBox = "renko", 10
+	a.cell.barType, a.cell.renkoBox = "renko", 10
 	a.addIndicator(customs["pine:wick"])
 	tt := newTester(a, true)
 	exit := func() (price, low float64) {

@@ -89,6 +89,7 @@ type Input struct {
 	// Group heads the inputs it is given to in the settings; those of one
 	// Inline share a line there.
 	Group, Inline string
+	Confirm       bool // an input.time or input.price to be picked on the chart
 }
 
 // fixedInput is an input.time, input.session, input.symbol or
@@ -297,6 +298,7 @@ type Machine struct {
 	PlotColors  [][]float64 // packed colors, NaN for none: not drawn
 	PlotOffset  []int       // bars to the right each plot is drawn
 	PlotWidth   []float64
+	PlotLine    []int // by plot: LineSolid, LineDashed or LineDotted
 	PlotCandles []CandleSeries
 	HlinePrice  []float64
 	HlineColor  []float64
@@ -667,7 +669,7 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 	m.ShapeTextCols = growAll(m.ShapeTextCols, len(s.Shapes))
 	m.AlertVals = growAll(m.AlertVals, len(s.Alerts))
 	if len(m.PlotOffset) != len(s.Plots) {
-		m.PlotOffset, m.PlotWidth = make([]int, len(s.Plots)), make([]float64, len(s.Plots))
+		m.PlotOffset, m.PlotWidth, m.PlotLine = make([]int, len(s.Plots)), make([]float64, len(s.Plots)), make([]int, len(s.Plots))
 		for j, p := range s.Plots {
 			m.PlotWidth[j] = p.Width
 		}

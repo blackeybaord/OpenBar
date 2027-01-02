@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -408,4 +409,81 @@ func TestInputTimeLeavesTheChart(t *testing.T) {
 	ind.Hidden = true
 	tt.Frame()
 	pans("hidden")
+}
+
+// A script's inputs with confirm = true are picked on the chart as it is
+// added, a time and a price of one inline by one click, and again by its
+// legend's menu, its other inputs as they were. A drag pans, and Escape
+// leaves the points not picked as they are, before it leaves full screen.
+func TestScriptPointsArePicked(t *testing.T) {
+	a, ind := scriptApp(t, `//@version=5
+indicator("Box", overlay=true)
+n = input.int(9, "Length")
+i_date = input.time(timestamp("01 Jan 2024 00:00 +0300"), inline="Right", title="", confirm=true)
+p = input.price(0, "Entry", inline="P", confirm=true)
+t = input.time(0, "At", inline="P", confirm=true)
+plot(time == i_date ? n : p)
+`)
+	a.set.Magnet = false
+	w := &testWindow{}
+	a.mainWindow().os = w
+	a.watchFullScreen(a.mainWindow())
+	tt := newTester(a, true)
+	defer tt.Close()
+	if a.picksPoints() {
+		t.Fatal("a script read from the folder asks for its points")
+	}
+	kind := customs["pine:T"]
+	a.deleteIndicator(ind.ID)
+	a.indList = true
+	a.publishUI()
+	a.chooseKind(kind)
+	tt.Frame()
+	tt.Frame()
+	got := func() (n, p, date, at float64) {
+		ind = findInd(a, "pine:T")
+		return ind.Params[0], ind.Params[1], a.timeInUse(ind.ID, 0), a.timeInUse(ind.ID, 1)
+	}
+	pick := func(x, y float32) (ms, price float64) {
+		m := a.mapper()
+		ms, price = float64(m.timeAt(math.Round(float64(m.v.index(x, m.w, len(m.bars)))))), a.roundPrice(a.symbol, m.sc.at(y, m.ax))
+		clickPlot(tt, a, x, y)
+		return ms, price
+	}
+	if _, ok := tt.Find("点击图表选点 1/2：Box"); !ok || a.indList {
+		t.Fatalf("no word on the first point; the list is open: %v", a.indList)
+	}
+	offset := a.view.offset
+	x, y := win(a, 500, 200)
+	tt.Drag(testPoint(x, y), testPoint(x+80, y))
+	tt.Frame()
+	if a.view.offset == offset || ind.Times != nil {
+		t.Fatalf("a drag panned %v and picked %v", a.view.offset-offset, ind.Times)
+	}
+	date, _ := pick(300, 200)
+	if _, ok := tt.Find("点击图表选点 2/2：Box · Entry · At"); !ok {
+		t.Fatal("no word on the second point")
+	}
+	at, price := pick(500, 260)
+	if n, p, d, e := got(); n != 9 || p != price || d != date || e != at || a.picksPoints() {
+		t.Fatalf("picked %v %v %v %v, want 9 %v %v %v", n, p, d, e, price, date, at)
+	}
+
+	ind.Params[0] = 21
+	a.refreshIndicator()
+	fullTestKey(tt)
+	tt.Frame()
+	if err := tt.RightClick("Box " + ind.paramText()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("重新选点…"); err != nil {
+		t.Fatalf("%v in %v", err, tt.Menu())
+	}
+	tt.Frame()
+	again, _ := pick(400, 200)
+	tt.KeyPress(0, ui.KeyEscape)
+	tt.Frame()
+	if n, p, d, e := got(); n != 21 || p != price || d != again || again == date || e != at || a.picksPoints() || !w.full {
+		t.Fatalf("picked again %v %v %v %v, want 21 %v %v %v; full screen %v", n, p, d, e, price, again, at, w.full)
+	}
 }

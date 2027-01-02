@@ -83,18 +83,26 @@ func (iv Interval) bucket(t int64, loc *time.Location, weekdays bool) int64 {
 	day := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, loc)
 	// Days since 1 January 1970 by the calendar, whatever the clocks did.
 	days := int(time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC).Unix() / 86_400)
+	// Before 1970, truncating toward zero moves a date into the next bucket.
+	floor := func(n, size int) int {
+		if n < 0 {
+			return (n - size + 1) / size
+		}
+		return n / size
+	}
 	switch iv.Unit {
 	case 'd':
 		if weekdays { // the weekday's index, from the Monday before 1 January 1970
-			wd := (days+3)/7*5 + min((days+3)%7, 4)
-			wd = wd / iv.N * iv.N
-			days = wd/5*7 + wd%5 - 3
+			week := floor(days+3, 7)
+			wd := week*5 + min(days+3-week*7, 4)
+			wd = floor(wd, iv.N) * iv.N
+			days = wd + floor(wd, 5)*2 - 3
 		} else {
-			days = days / iv.N * iv.N
+			days = floor(days, iv.N) * iv.N
 		}
 		return time.Date(1970, 1, 1+days, 0, 0, 0, 0, loc).UnixMilli()
 	case 'w': // 1 January 1970 was a Thursday, three days after a Monday
-		weeks := (days + 3) / 7 / iv.N * iv.N
+		weeks := floor(days+3, 7*iv.N) * iv.N
 		return time.Date(1970, 1, 1+weeks*7-3, 0, 0, 0, 0, loc).UnixMilli()
 	case 'M':
 		m := (d.Year()*12 + int(d.Month()) - 1) / iv.N * iv.N
@@ -102,6 +110,28 @@ func (iv Interval) bucket(t int64, loc *time.Location, weekdays bool) int64 {
 	}
 	size := iv.Ms()
 	return day.UnixMilli() + (t-day.UnixMilli())/size*size
+}
+
+// Starts tells when the bar of iv holding a time opens on loc's clock, for a
+// market trading round the clock.
+func (iv Interval) Starts(loc *time.Location) func(t int64) int64 {
+	return func(t int64) int64 { return iv.bucket(t, loc, false) }
+}
+
+// Starts tells when the bar of iv holding a time opens, in's sessions kept:
+// eth and rth are ScheduleFor's. Hours of China's futures and biquote's are
+// cut by the clock, whatever the session.
+func (in Instrument) Starts(iv Interval, eth, rth bool) func(t int64) int64 {
+	if iv.Intraday() {
+		if IsCnFuture(in.ID) || IsBiquote(in.ID) {
+			return iv.Starts(time.UTC)
+		}
+		if s := ScheduleFor(in.ID, iv.Key(), eth, rth); s.Active() {
+			return s.starts()
+		}
+	}
+	starts, _ := historyBuckets(iv, in)
+	return starts
 }
 
 // A grouping is how a feed with no bars of iv makes them: n of its base

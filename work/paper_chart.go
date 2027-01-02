@@ -116,6 +116,10 @@ func (a *application) paperInput(ev ui.PointerEvent) bool {
 		}
 		switch h.part {
 		case partClose:
+			if acct.ahead(*acct.position(h.id)) {
+				a.notifyAhead()
+				return true
+			}
 			acct.close(h.id, price, at, exitManual)
 		case partClearSL, partClearTP:
 			acct.setStop(h.id, h.part.loss(), 0, price)
@@ -299,10 +303,11 @@ func (a *application) drawPaper(p *ui.Painter, plot ui.Rect, bars []market.Bar, 
 		if inPlot(ey) {
 			dash(p, plot.X, ey, plot.X+plot.W, ey, max(px, 1.25), col, "")
 		}
-		gain := pos.gain(cur)
+		now := sim.markOf(pos, sym, cur)
+		gain := pos.gain(now)
 		t := chartTag{y: ey, id: pos.ID, pieces: []tagPiece{
 			{span(positionSideText(pos.Side)+" "+a.commaPrice(a.symbol, pos.Entry), tagSize, onColor(col), 600), col, col, partNone},
-			{span(formatSignedUSD(gain)+" ("+pctText(pos.movePct(cur), 1)+")", tagSize, k.move(gain), 600), k.field, col, partNone},
+			{span(formatSignedUSD(gain)+" ("+pctText(pos.movePct(now), 1)+")", tagSize, k.move(gain), 600), k.field, col, partNone},
 		}}
 		grabbing := func(part paperPart) bool { return a.drag == dragPaper && a.grab.id == pos.ID && a.grab.part == part }
 		for _, s := range []struct {
